@@ -1,4 +1,8 @@
 """Offline checks for the item reader, the trade query and the verdicts (no network)."""
+import os
+import tempfile
+
+os.environ["POE2_APPRAISER_HOME"] = tempfile.mkdtemp(prefix="poe2-appraiser-tests-")   # never the player's data
 import unittest
 
 from appraiser import appraise, items, trade

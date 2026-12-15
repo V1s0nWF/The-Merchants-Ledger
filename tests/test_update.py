@@ -1,4 +1,8 @@
 """The published update must verify with the key in update.json, and a changed manifest must not."""
+import os
+import tempfile
+
+os.environ["POE2_APPRAISER_HOME"] = tempfile.mkdtemp(prefix="poe2-appraiser-tests-")   # never the player's data
 import json
 import unittest
 from pathlib import Path
