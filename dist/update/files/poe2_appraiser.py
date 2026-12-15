@@ -104,6 +104,9 @@ class App:
         import tkinter as tk
         root = tk.Tk()
         root.withdraw()
+        # pyw has no console: anything that breaks goes to errors.log instead of vanishing
+        root.report_callback_exception = lambda kind, err, tb: store.log_error("window update failed", err)
+        threading.excepthook = lambda a: store.log_error(f"{a.thread.name} thread failed", a.exc_value)
         popup = ui.Popup(root, win)
         self.tray = Tray(self)
         self.tray.start()

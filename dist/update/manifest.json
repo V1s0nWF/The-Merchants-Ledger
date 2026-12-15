@@ -1,6 +1,6 @@
 {
  "files": {
-  "appraiser/__init__.py": "4e73ee1cadd7e5d4121fb289f1629fff346390427b586dc4eb64cf7557199f45",
+  "appraiser/__init__.py": "5532cb7c1f11a943d066fe2c108358edd464ccc4e87d4e1af0750287084b2502",
   "appraiser/appraise.py": "aff18906855b52b3fc8cb05323755aed4d7de18720ec8190f22029be3455b038",
   "appraiser/ed25519.py": "b262eddbbfd7d01815cc9e65dae087078102d15f8a791415b79c89695eab9d6a",
   "appraiser/items.py": "8cdea9e63fcb66dd2ecafc7e7f509dc6334ff717a483134be41936e6871a324f",
@@ -9,17 +9,17 @@
   "appraiser/store.py": "b28550a3497c134f9472268df7963a5d30d2ae759a4cdbf6de0dc8b117f8dbed",
   "appraiser/trade.py": "ab7e5698941c35eb4b5760a6ca69cef87d82cb446975377371b9bb1a53f95748",
   "appraiser/tray.py": "13167b30ecd669f3ad0c1c02d92087f7246fb851487449a1e9f96d7d7fd4b509",
-  "appraiser/ui.py": "794c5a5a6984d079840a405fa4ef8fc76a2bae7a50de27baec7a83c3b1cc3496",
+  "appraiser/ui.py": "610247393f20225dbf3388a1e14529dbf05c6209d863f4bfe06207718a525bad",
   "appraiser/updater.py": "3b7d05407deb25dbef1fee7dec98993551520fb420a359ccd7499bb6d11df324",
   "appraiser/winapi.py": "7384a83e4a23948bf8086527e59a247312f87a902ea59133682eb6f084203814",
   "assets/appraiser.ico": "5c855e5a9ff908e2b567cc5e2d40264004d9659251f195bde67b51a5f5c3c615",
   "launcher.py": "4edf51dbeaf7528e107d3b513aa9f0030a6b0faaed7dd35ff365a41f2df8bd93",
-  "poe2_appraiser.py": "1e5af47fdf87b3e0e2090b41fe7bee061cd2db9ebc64ccd4a5d1792bb2778bef",
+  "poe2_appraiser.py": "5908c84733c96906757f458cef2a5d5446b98e5fa661ceaf1cbddf59ea6657a1",
   "update.json": "f86ec39143ecd9a82c44739a6d9463282287b84f4ce87ce6dd63ccda281c257f"
  },
  "notes": [
-  "First release: copy an item in the game (Ctrl+C) and a pop-up shows its price from live trade listings, or poe2scout's market price and history, with a verdict: keep, sell on the market, or vendor."
+  "Fixed: the price pop-up never appeared in the game (it was drawn but left invisible)."
  ],
- "published": "2026-12-15T21:50:02+00:00",
- "version": "0.1.0"
+ "published": "2026-12-15T21:59:55+00:00",
+ "version": "0.1.1"
 }
