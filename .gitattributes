@@ -1,0 +1,2 @@
+# Signed update files must reach players byte for byte.
+dist/update/** -text

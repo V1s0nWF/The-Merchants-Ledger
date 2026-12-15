@@ -1,0 +1,106 @@
+"""Read the item text the game puts on the clipboard (Ctrl+C, or Ctrl+Alt+C for tiers and roll ranges)."""
+import re
+
+TAG = re.compile(r"\s*\((implicit|rune|enchant|crafted|fractured|desecrated)\)$", re.I)
+RANGE = re.compile(r"(-?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")   # 56(50-59)
+FLAGS = {"Corrupted": "corrupted", "Unidentified": "unid", "Mirrored": "mirrored"}
+UNUSABLE = "You cannot use this item"            # "You cannot use this item. Its stats will be ignored"
+HELP_TEXT = re.compile(r"^(Place into|Right click|Shift click|Can be used|Travel to|This item|Use this)", re.I)
+
+
+def mod_header(line):
+    """What an advanced-copy header like { Prefix Modifier "Hale" (Tier: 2) — Life } says."""
+    low = line.lower()
+    tier = re.search(r"\((?:tier|rank): (\d+)\)", low)
+    kind = next((w for w in ("implicit", "desecrated", "fractured", "crafted", "rune", "enchant") if w in low),
+                "explicit")
+    return {"kind": kind, "tier": int(tier.group(1)) if tier else None}
+
+
+def make_mod(line, meta):
+    tag = TAG.search(line)
+    return {"text": RANGE.sub(r"\1", TAG.sub("", line)),
+            "kind": tag.group(1).lower() if tag else meta.get("kind", "explicit"), "tier": meta.get("tier")}
+
+
+def parse_item(text):
+    """Read an item copied in the game. Returns a dict, or None when the text isn't an item."""
+    if not isinstance(text, str):
+        return None
+    lines = [l.strip() for l in text[:20000].replace("\r", "").split("\n")]
+    while lines and not lines[0]:
+        lines.pop(0)
+    if not lines or not lines[0].startswith("Item Class: "):
+        return None
+    item = {"cls": lines[0][12:].strip(), "rarity": "", "name": "", "base": "", "ilvl": 0, "quality": 0,
+            "sockets": 0, "req": 1, "gem_level": None, "tier": None, "stack": None, "corrupted": False,
+            "unid": False, "mirrored": False, "unusable": False, "mods": []}
+    names, head, seen_ilvl, in_mods, meta, section = [], True, False, False, {}, []
+    gem = "Gem" in item["cls"]
+
+    def close_section():
+        # A unique's flavour text has no numbers and no mod tags: leave it out.
+        if section and (item["rarity"] != "Unique" or any(re.search(r"\d", m["text"]) or m["kind"] != "explicit"
+                                                         or m["tier"] for m in section)):
+            item["mods"].extend(section)
+        del section[:]
+
+    for line in lines[1:]:
+        if line.startswith(UNUSABLE):                  # the game's warning on gear you can't equip yet
+            item["unusable"] = True
+            continue
+        if line.startswith("----"):
+            close_section()
+            if head and not names:                     # the warning came before the name: it's in the next part
+                continue
+            head, meta = False, {}
+            in_mods = in_mods or seen_ilvl
+            continue
+        if line.startswith("Rarity: "):
+            item["rarity"] = line[8:].strip()
+            continue
+        if head:
+            if line:
+                names.append(line)
+            continue
+        if not line or line.startswith('"') or line.startswith("Note:"):
+            continue
+        if line.startswith("{") and line.endswith("}"):
+            meta = mod_header(line)
+            continue
+        if line in FLAGS:
+            item[FLAGS[line]] = True
+            continue
+        m = re.match(r"^Stack Size: ([\d,.\s]+)/", line)
+        if m:
+            item["stack"] = int(re.sub(r"\D", "", m.group(1)) or 0)
+            continue
+        m = re.match(r"^Item Level: (\d+)", line)
+        if m:
+            item["ilvl"], seen_ilvl = int(m.group(1)), True
+            continue
+        m = re.match(r"^Waystone Tier: (\d+)", line)
+        if m:
+            item["tier"] = int(m.group(1))
+            continue
+        m = re.match(r"^Quality(?: \([^)]*\))?: \+?(\d+)", line)
+        if m:
+            item["quality"] = int(m.group(1))
+            continue
+        if line.startswith("Sockets: "):
+            item["sockets"] = len(line[9:].split())
+            continue
+        m = re.match(r"^Level: (\d+)", line)
+        if m and gem:
+            item["gem_level"] = int(m.group(1))
+            continue
+        m = re.match(r"^(?:Requires: )?Level:? (\d+)", line)
+        if m:
+            item["req"] = int(m.group(1))
+            continue
+        if (in_mods or meta or TAG.search(line)) and not HELP_TEXT.match(line):
+            section.append(make_mod(line, meta))
+    close_section()
+    item["name"] = names[0] if names else ""
+    item["base"] = names[1] if len(names) > 1 else item["name"]
+    return item

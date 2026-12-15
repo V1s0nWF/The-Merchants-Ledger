@@ -1,0 +1,114 @@
+"""Offline checks for the item reader, the trade query and the verdicts (no network)."""
+import unittest
+
+from appraiser import appraise, items, trade
+
+RARE = """Item Class: Boots
+Rarity: Rare
+Gale Stride
+Leatherbound Boots
+--------
+Evasion Rating: 96
+--------
+Requirements:
+Level: 45
+--------
+Item Level: 70
+--------
++56(50-59) to maximum Life
+30% increased Movement Speed
++32% to Fire Resistance
+12% reduced Attribute Requirements
+"""
+CURRENCY = """Item Class: Stackable Currency
+Rarity: Currency
+Divine Orb
+--------
+Stack Size: 3/20
+--------
+Randomises the numeric values of the random modifiers on an item
+"""
+UNIQUE = """Item Class: Helmets
+Rarity: Unique
+Goldrim
+Felt Cap
+--------
+Evasion Rating: 30
+--------
+Item Level: 50
+--------
++33% to all Elemental Resistances
+--------
+No metal slips as easily
+"""
+
+
+class Engine(unittest.TestCase):
+    def setUp(self):
+        cat = trade.CATALOG
+        cat.stats = {"# to maximum life": {"explicit": "explicit.life"},
+                     "#% increased movement speed": {"explicit": "explicit.ms"},
+                     "#% to fire resistance": {"explicit": "explicit.fire"},
+                     "#% increased attribute requirements": {"explicit": "explicit.attr"},
+                     "# to evasion rating (local)": {"explicit": "explicit.ev_local"}}
+
+    def test_rare_parse_and_stats(self):
+        item = items.parse_item(RARE)
+        self.assertEqual((item["rarity"], item["name"], item["base"], item["ilvl"]),
+                         ("Rare", "Gale Stride", "Leatherbound Boots", 70))
+        self.assertEqual(len(item["mods"]), 4)
+        found = [trade.CATALOG.stat_for(m, item["cls"]) for m in item["mods"]]
+        self.assertEqual(found[0], ("explicit.life", 56.0))
+        self.assertEqual(found[3], ("explicit.attr", -12.0))       # reduced counts as negative increased
+        q = trade.build_query(item, item["base"], found, None, 0.8)["query"]
+        self.assertEqual(q["stats"][0]["filters"][0]["value"], {"min": 44.8})
+        self.assertEqual(q["stats"][0]["filters"][3]["value"], {"max": -9.6})
+
+    def test_local_mod_preferred_on_armour(self):
+        mod = {"text": "+40 to Evasion Rating", "kind": "explicit", "tier": None}
+        self.assertEqual(trade.CATALOG.stat_for(mod, "Boots")[0], "explicit.ev_local")
+
+    def test_currency_keep(self):
+        item = items.parse_item(CURRENCY)
+        self.assertEqual(item["stack"], 3)
+
+        class FakeScout:
+            def rates(self):
+                return {"exalted": 1.0, "divine": 175.0, "chaos": 6.7}
+
+            def find(self, it):
+                return {"ItemId": 1, "CurrentPrice": 175.0}
+
+        out = appraise.appraise(item, "L", FakeScout(), {}, use_trade=False)
+        self.assertEqual(out["value"], 525.0)
+        self.assertEqual(out["verdict"][0], "keep")
+
+    def test_unique_query_and_flavour_text(self):
+        item = items.parse_item(UNIQUE)
+        self.assertEqual([m["text"] for m in item["mods"]], ["+33% to all Elemental Resistances"])
+        q = trade.build_query(item, item["base"])["query"]
+        self.assertEqual((q["name"], q["type"]), ("Goldrim", "Felt Cap"))
+
+    def test_estimate_and_verdict(self):
+        self.assertEqual(trade.estimate([1, 10, 11, 12, 50]), 11.5)
+        self.assertEqual(trade.estimate([4]), 4)
+        item = items.parse_item(RARE)
+        self.assertEqual(appraise.verdict(item, 1.0, 3)[0], "vendor")
+        self.assertEqual(appraise.verdict(item, 5.0, 3)[0], "market")
+        self.assertEqual(appraise.verdict(item, None, 3)[0], "unknown")
+
+    def test_limiter_learns_and_waits(self):
+        lim = trade.Limiter()
+        lim.learn("search", {"X-Rate-Limit-Ip": "3:10:60,600:21600:3600"})
+        self.assertEqual(lim.rules["search"], [(3, 10)])
+        lim.wait_turn("search")
+        lim.wait_turn("search")
+        with self.assertRaises(trade.Busy):           # a third within 10 s would use the last allowed one
+            lim.wait_turn("search", max_wait=1)
+
+    def test_not_an_item(self):
+        self.assertIsNone(items.parse_item("hello"))
+
+
+if __name__ == "__main__":
+    unittest.main()
