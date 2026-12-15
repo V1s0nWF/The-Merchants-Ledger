@@ -88,6 +88,11 @@ class Windows:
         if wanted != style:
             self.set_long(hwnd, -20, wanted)
 
+    def allow_focus(self, window_id):
+        """Let the window take the keyboard (to type values in); catch_clicks makes it click-only again."""
+        hwnd = self.root(window_id)
+        self.set_long(hwnd, -20, (self.get_long(hwnd, -20) | LAYERED | TOOLWINDOW) & ~(NOACTIVATE | TRANSPARENT))
+
     def set_layered(self, window_id, alpha, key=None):
         """Opacity (0-1) and an optional see-through colour ('#rrggbb'), set straight through Windows: Tk's own -alpha
         rewrites the window's style, which would undo click handling on every frame of a fade."""

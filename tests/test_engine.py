@@ -3,6 +3,7 @@ import os
 import tempfile
 
 os.environ["POE2_APPRAISER_HOME"] = tempfile.mkdtemp(prefix="poe2-appraiser-tests-")   # never the player's data
+import json
 import unittest
 
 from appraiser import appraise, items, trade
@@ -31,6 +32,24 @@ Divine Orb
 Stack Size: 3/20
 --------
 Randomises the numeric values of the random modifiers on an item
+"""
+WEAPON = """Item Class: Quarterstaves
+Rarity: Rare
+Storm Pillar
+Long Quarterstaff
+--------
+Quality: +12% (augmented)
+Physical Damage: 38-77 (augmented)
+Lightning Damage: 5-41 (augmented)
+Critical Hit Chance: 10.00%
+Attacks per Second: 1.54 (augmented)
+--------
+Item Level: 52
+--------
+Adds 9 to 16 Physical Damage
+45% increased Physical Damage
+10% increased Attack Speed
++80 to Accuracy Rating
 """
 UNIQUE = """Item Class: Helmets
 Rarity: Unique
@@ -64,9 +83,10 @@ class Engine(unittest.TestCase):
         found = [trade.CATALOG.stat_for(m, item["cls"]) for m in item["mods"]]
         self.assertEqual(found[0], ("explicit.life", 56.0))
         self.assertEqual(found[3], ("explicit.attr", -12.0))       # reduced counts as negative increased
-        q = trade.build_query(item, item["base"], found, None, 0.8)["query"]
-        self.assertEqual(q["stats"][0]["filters"][0]["value"], {"min": 44.8, "max": 67.2})   # 80-120% of 56
+        q = trade.build_query(item, item["base"], [(sid, *trade.value_band(v, 0.8)) for sid, v in found])["query"]
+        self.assertEqual(q["stats"][0]["filters"][0]["value"], {"min": 45, "max": 67})   # 80-120% of 56
         self.assertEqual(q["stats"][0]["filters"][3]["value"], {"min": -14.4, "max": -9.6})
+        self.assertEqual(q["filters"]["misc_filters"]["filters"]["corrupted"], {"option": "false"})
 
     def test_local_mod_preferred_on_armour(self):
         mod = {"text": "+40 to Evasion Rating", "kind": "explicit", "tier": None}
@@ -127,16 +147,17 @@ class Engine(unittest.TestCase):
         text = RARE.replace("30% increased Movement Speed", "+20 to maximum Life") + "Fractured Item\n"
         item = items.parse_item(text)
         mods = trade.mod_list(item)
-        self.assertEqual(mods[0]["text"], "+76 to maximum Life")
-        self.assertEqual(mods[0]["stat"], ("explicit.life", 76.0))
-        self.assertEqual(len(mods), 3)
+        self.assertEqual(mods[0]["text"], "Evasion 96")                 # the item's own number comes first
+        self.assertEqual(mods[1]["text"], "+76 to maximum Life")
+        self.assertEqual(mods[1]["stat"], ("explicit.life", 76.0))
+        self.assertEqual(len(mods), 4)
         self.assertTrue(item["fractured"])
 
     def test_built_in_mods_start_unticked(self):
         mods = [{"stat": ("a", 1), "kind": "implicit"}, {"stat": ("b", 1), "kind": "explicit"},
                 {"stat": None, "kind": "explicit"}, {"stat": ("c", 1), "kind": "fractured"}]
-        self.assertEqual(trade.default_choice({"rarity": "Rare"}, mods), {1, 3})
-        self.assertEqual(trade.default_choice({"rarity": "Unique"}, mods), set())
+        self.assertEqual(trade.default_choice({"rarity": "Rare", "props": {}}, mods), {1, 3})
+        self.assertEqual(trade.default_choice({"rarity": "Unique", "props": {}}, mods), set())
 
     def test_one_search_for_most_rares_and_cache(self):
         item = items.parse_item(RARE)
@@ -202,6 +223,60 @@ class Engine(unittest.TestCase):
         finally:
             trade._send = real
             trade.LIMITER.hold_until["data"] = 0.0
+
+    def test_weapon_dps_replaces_the_damage_mods_inside_it(self):
+        item = items.parse_item(WEAPON)
+        self.assertEqual(item["props"], {"pdps": 88.5, "edps": 35.4, "dps": 123.9})
+        trade.CATALOG.stats.update({"adds # to # physical damage": {"explicit": "explicit.adds_phys"},
+                                    "# to accuracy rating (local)": {"explicit": "explicit.acc"}})
+        mods = trade.mod_list(item)
+        picked = {mods[i]["text"] for i in trade.default_choice(item, mods)}
+        self.assertEqual(picked, {"Physical DPS 88.5", "+80 to Accuracy Rating"})
+        q = trade.build_query(item, item["base"], [("prop.pdps", 71, 106)])["query"]
+        self.assertEqual(q["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 71, "max": 106})
+
+    def test_weapon_widens_to_its_own_numbers(self):
+        item = items.parse_item(WEAPON)
+        trade.CATALOG.stats.update({"# to accuracy rating (local)": {"explicit": "explicit.acc"}})
+        trade.CATALOG.bases = ["Long Quarterstaff"]
+        bodies = []
+
+        def fake_call(policy, url, body=None):
+            if policy == "search":
+                bodies.append(body)
+                return {"id": "q", "total": 0 if len(bodies) == 1 else 1, "result": ["a"]}
+            return {"result": [{"id": "a", "listing": {"price": {"amount": 1, "currency": "exalted"}}}]}
+        real, trade.call = trade.call, fake_call
+        trade._cache.clear()
+        try:
+            r = trade.price_item(item, "L", {"exalted": 1.0})
+        finally:
+            trade.call, trade.CATALOG.bases = real, []
+            trade._cache.clear()
+        self.assertEqual(len(bodies), 2)
+        self.assertIn("stats", bodies[0]["query"])                       # first: DPS and the mods
+        self.assertNotIn("stats", bodies[1]["query"])                    # then: just its DPS, a little looser
+        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 62, "max": 115})
+        self.assertEqual(r["prices"], [1.0])
+
+    def test_links_carry_the_search(self):
+        body = {"query": {"name": "Goldrim"}, "sort": {"price": "asc"}}
+        url = trade.link("Conquerors of Wraeclast", body)
+        self.assertTrue(url.startswith(trade.SITE + "/trade2/search/poe2/Conquerors%20of%20Wraeclast?q=%7B"))
+        from urllib.parse import unquote
+        self.assertEqual(json.loads(unquote(url.split("?q=")[1])), body)
+
+    def test_still_listed(self):
+        real = trade.call
+        try:
+            trade.call = lambda *a: {"result": [None]}
+            self.assertFalse(trade.still_listed("abc", "q"))
+            trade.call = lambda *a: {"result": [{"id": "abc"}]}
+            self.assertTrue(trade.still_listed("abc", "q"))
+            trade.call = lambda *a: (_ for _ in ()).throw(trade.Busy(5))
+            self.assertIsNone(trade.still_listed("abc", "q"))
+        finally:
+            trade.call = real
 
     def test_not_an_item(self):
         self.assertIsNone(items.parse_item("hello"))

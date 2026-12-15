@@ -35,13 +35,15 @@ def verdict(item, value, threshold, listed=False):
     return "vendor", "Vendor it: %s (under %s ex)." % (worth, fmt(threshold))
 
 
-def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=False):
+def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=False, bounds=None):
     """Everything the price pop-up shows for one item. chosen: the mod indexes the player ticked (None = automatic).
-    live: the player asked for live listings (a unique otherwise takes poe2scout's price and costs no search)."""
+    live: the player asked for live listings (a unique otherwise takes poe2scout's price and costs no search).
+    bounds: {row: (min, max)} the player typed in the pop-up's editor."""
     rates = scout.rates()
     threshold = float(settings.get("sell_threshold_ex", 3))
     out = {"item": item, "league": league, "value": None, "lines": [], "link": None, "source": None, "error": None,
-           "mods": [], "chosen": set(), "rows": [], "total": None, "can_go_live": False}
+           "mods": [], "chosen": set(), "rows": [], "total": None, "can_go_live": False, "filters": {},
+           "query_id": None}
     entry = scout.find(item)
     stack = item["stack"] or 1
     if item["stack"] is not None:                             # currency and the like: the Currency Exchange
@@ -62,11 +64,12 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
             store.log_error(f"trade lists unavailable: {e}")
     elif use_trade and item["stack"] is None:
         ratio = float(settings.get("roll_percent", 80)) / 100
-        found, err = trade.guarded(trade.price_item, item, league, rates, chosen, ratio)
+        found, err = trade.guarded(trade.price_item, item, league, rates, chosen, ratio, bounds)
         out["error"] = err
         if found:
             out.update(link=found["link"], source="trade", rows=found["rows"], total=found["total"],
-                       mods=found["mods"], chosen=found["chosen"])
+                       mods=found["mods"], chosen=found["chosen"], filters=found["filters"],
+                       query_id=found["query_id"])
             prices = found["prices"]
             out["value"] = trade.estimate(prices)
             if len(prices) > 1 and prices[-1] > prices[0] * 1.2:

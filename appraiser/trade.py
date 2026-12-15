@@ -223,37 +223,54 @@ CATALOG = Catalog()
 
 
 # ------------------------------------------------------------------ searches
-def build_query(item, base, stats=None, count=None, ratio=0.8):
-    """The trade search for an item: uniques by name, everything else by base type and mods."""
+def build_query(item, base, filters=(), count=None):
+    """The trade search for an item: uniques by name, everything else by base type; filters = [(id, min, max)]
+    where an id 'prop.pdps' is one of the item's own numbers (DPS, armour...) and anything else a mod's stat. With
+    count, any `count` of the mods must match (the item's own numbers always must)."""
     q = {"status": {"option": STATUS}, "filters": {}}
     if base:
         q["type"] = base
     if item["rarity"] == "Unique":
         q["name"] = item["name"]
-    elif item["rarity"] in ("Rare", "Magic", "Normal") and not item["unid"]:
-        q["filters"]["type_filters"] = {"filters": {"rarity": {"option": "nonunique"}}}
-    tf = q["filters"].setdefault("type_filters", {"filters": {}})["filters"]
+    tf, misc = {}, {}
+    if item["rarity"] in ("Rare", "Magic", "Normal") and not item["unid"]:
+        tf["rarity"] = {"option": "nonunique"}
+    mods = [f for f in filters if not f[0].startswith("prop.")]
+    if item["rarity"] in ("Normal", "Magic") and not mods and item["ilvl"]:
+        tf["ilvl"] = {"min": item["ilvl"]}                   # a plain base is worth its item level
+    if item["unid"]:
+        misc["identified"] = {"option": "false"}
+        if item["ilvl"]:
+            tf["ilvl"] = {"min": item["ilvl"]}
     if item["gem_level"]:
-        q["filters"]["misc_filters"] = {"filters": {"gem_level": {"min": item["gem_level"]}}}
+        misc["gem_level"] = {"min": item["gem_level"]}
+    if item["mods"] and item["stack"] is None:               # corruption changes what an item is worth
+        misc["corrupted"] = {"option": "true" if item["corrupted"] else "false"}
     if item["tier"]:
         q["filters"]["map_filters"] = {"filters": {"map_tier": {"min": item["tier"], "max": item["tier"]}}}
-    if item["rarity"] in ("Normal", "Magic") and not stats and item["ilvl"]:
-        tf["ilvl"] = {"min": item["ilvl"]}                   # a plain base is worth its item level
-    if not tf:
-        q["filters"].pop("type_filters")
-    if stats:
-        flt = []
-        for sid, value in stats:
-            f = {"id": sid}
-            if value is not None:
-                # a band around your roll (80% -> 80-120%), so the listings are items like yours, not better ones
-                near, far = round(value * ratio, 1), round(value * (2 - ratio), 1)
-                f["value"] = {"min": near, "max": far} if value > 0 else {"min": far, "max": near}
-            flt.append(f)
-        group = {"type": "count", "value": {"min": count}, "filters": flt} if count else {"type": "and",
-                                                                                          "filters": flt}
-        q["stats"] = [group]
+    eq = {f[0][5:]: limits(f[1], f[2]) for f in filters if f[0].startswith("prop.")}
+    for key, part in (("type_filters", tf), ("misc_filters", misc), ("equipment_filters", eq)):
+        if part:
+            q["filters"][key] = {"filters": part}
+    if mods:
+        flt = [{"id": sid, **({"value": limits(lo, hi)} if limits(lo, hi) else {})} for sid, lo, hi in mods]
+        q["stats"] = [{"type": "count", "value": {"min": count}, "filters": flt} if count else
+                      {"type": "and", "filters": flt}]
     return {"query": q, "sort": {"price": "asc"}}
+
+
+def limits(lo, hi):
+    return {k: v for k, v in (("min", lo), ("max", hi)) if v is not None}
+
+
+def value_band(value, ratio):
+    """(min, max) around a roll: 80% -> 80-120% of it, so the listings are items like yours, not better ones."""
+    if value is None:
+        return None, None
+    near, far = value * ratio, value * (2 - ratio)
+    lo, hi = (near, far) if value > 0 else (far, near)
+    digits = 0 if abs(value) >= 20 else 1
+    return round(lo, digits), round(hi, digits)
 
 
 CACHE_FOR = 900               # an identical search within 15 minutes reuses its answer: searches are the scarce part
@@ -305,7 +322,7 @@ def listing_rows(listings, rates):
         lst = r.get("listing") or {}
         price = lst.get("price") or {}
         rate, amount = rates.get(price.get("currency")), price.get("amount")
-        rows.append({"ex": amount * rate if rate and amount else None,
+        rows.append({"id": r.get("id"), "ex": amount * rate if rate and amount else None,
                      "price": "%g %s" % (amount, price.get("currency", "")) if amount else "?",
                      "seller": (lst.get("account") or {}).get("name", ""), "when": ago(lst.get("indexed"))})
     return sorted(rows, key=lambda x: (x["ex"] is None, x["ex"] or 0))
@@ -318,14 +335,36 @@ def estimate(prices):
     return min(prices) if prices else None
 
 
-def link(league, result):
-    return f"{SITE}/trade2/search/poe2/{quote(league)}/{result['id']}"
+def link(league, body):
+    """A trade site link that carries the search itself, so it never expires: the site runs it when opened."""
+    return "%s/trade2/search/poe2/%s?q=%s" % (SITE, quote(league), quote(json.dumps(body, separators=(",", ":"))))
+
+
+def still_listed(listing_id, query_id):
+    """Is a listing still up? True, False (sold or removed), or None (couldn't tell). One fetch, no search."""
+    try:
+        data = call("fetch", f"{SITE}/api/trade2/fetch/{listing_id}?query={query_id}")
+    except (Busy, OSError, ValueError):
+        return None
+    return bool([r for r in data.get("result", []) if r])
+
+
+PROPS = (("dps", "Total DPS"), ("pdps", "Physical DPS"), ("edps", "Elemental DPS"), ("ar", "Armour"),
+         ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block chance"), ("spirit", "Spirit"))
+# mods the item's own numbers already include: searching both would count them twice
+COVERED = {"dps": re.compile(r"^Adds \d+ to \d+ (Physical|Fire|Cold|Lightning) Damage$|"
+                             r"^\d+% increased (Physical Damage|Attack Speed)$"),
+           "def": re.compile(r"^(\+?\d+%? (increased|to) (maximum )?)(Armour|Evasion Rating|Energy Shield)"
+                             r"( and (Armour|Evasion|Energy Shield))?$")}
 
 
 def mod_list(item):
-    """Every mod the search could use: [{text, stat: (id, value) or None}]. Two mods with the same stat (say two life
-    mods) become one line with their total, the way the trade site counts them."""
-    out, first = [], {}
+    """Everything the search could use: the item's own numbers (DPS, armour...) and its mods, as
+    [{text, stat: (id, value) or None, kind}]. Two mods with the same stat (say two life mods) become one line with
+    their total, the way the trade site counts them."""
+    out = [{"text": "%s %s" % (label, fmt_num(item["props"][key])), "stat": ("prop." + key, item["props"][key]),
+            "kind": "property"} for key, label in PROPS if item["props"].get(key)]
+    first = {}
     for m in [] if item["unid"] else item["mods"]:
         hit = CATALOG.stat_for(m, item["cls"])
         if hit and hit[0] in first and hit[1] is not None:
@@ -341,50 +380,91 @@ def mod_list(item):
     return out
 
 
+def fmt_num(v):
+    return "%g" % v if v < 1000 else "%d" % v
+
+
 BUILT_IN = {"implicit", "rune", "enchant"}     # come with the base or a socket, not what makes the item special
 
 
 def default_choice(item, mods):
-    """Which mods are ticked at first: a rare's or magic item's own mods; none of a unique's (its name says enough)."""
+    """Which rows are ticked at first. Uniques: none (the name says enough). Weapons: the one DPS that matters
+    (physical if it's most of it, elemental if that is, else the total), not the damage mods inside it. Armour: its
+    defences, not the mods inside them. Plus the item's own mods (not implicit, rune or enchant ones)."""
     if item["rarity"] == "Unique":
         return set()
-    return {i for i, m in enumerate(mods) if m["stat"] and m["kind"] not in BUILT_IN}
+    props = item["props"]
+    pick = set()
+    if props.get("dps"):
+        share = props.get("pdps", 0) / props["dps"]
+        pick.add("pdps" if share >= 0.67 else "edps" if share <= 0.33 else "dps")
+    pick |= {k for k in ("ar", "ev", "es", "spirit") if props.get(k)}
+    covered = [COVERED["dps"]] if "pdps" in pick or "edps" in pick or "dps" in pick else []
+    covered += [COVERED["def"]] if pick & {"ar", "ev", "es"} else []
+    chosen = set()
+    for i, m in enumerate(mods):
+        if not m["stat"]:
+            continue
+        if m["kind"] == "property":
+            if m["stat"][0][5:] in pick:
+                chosen.add(i)
+        elif m["kind"] not in BUILT_IN and not any(c.match(m["text"]) for c in covered):
+            chosen.add(i)
+    return chosen
 
 
-def band(ratio):
+def band_text(ratio):
     return "%d-%d%%" % (round(ratio * 100), round((2 - ratio) * 100)) if ratio < 1 else "100%"
 
 
-def price_item(item, league, rates, chosen=None, ratio=0.8):
-    """Search the trade site for an item. chosen = the mod indexes the player ticked (all must match); None =
-    automatic: a rare with 3+ mods searches for any n-1 of its n mods (one search finds most), and only if nothing
-    at all turns up, any n-2 with rolls 10% lower. Returns a dict, or None if there is nothing to search on."""
+def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
+    """Search the trade site for an item. chosen = the row indexes the player ticked (all must match); None =
+    automatic: with 3+ mods ticked, any n-1 of them (one search finds most), and only if nothing at all turns up,
+    any n-2 with rolls 10% looser. bounds = {row: (min, max)} the player typed in. Returns a dict, or None if there
+    is nothing to search on."""
     CATALOG.load()
     base = CATALOG.known(CATALOG.base_of(item))
     mods = mod_list(item)
     auto = chosen is None
     chosen = default_choice(item, mods) if auto else {i for i in chosen if i < len(mods) and mods[i]["stat"]}
-    stats = [mods[i]["stat"] for i in sorted(chosen)]
-    n = len(stats)
-    if auto and n >= 3:
-        steps = [(stats, n - drop, r, "any %d of %d mods, rolls %s of yours" % (n - drop, n, band(r)))
-                 for drop, r in ((1, ratio), (2, ratio - 0.1))]
+    bounds = bounds or {}
+
+    def filters(r, rows=None):
+        return {i: bounds[i] if i in bounds else value_band(mods[i]["stat"][1], r) for i in sorted(rows or chosen)}
+
+    props = {i for i in chosen if mods[i]["kind"] == "property"}
+    n = len(chosen) - len(props)
+    own = " + its own numbers" if props else ""
+    if auto and chosen:
+        # first try: the item's numbers and its mods (any n-1 of them with 3+); if nothing at all turns up, one
+        # looser try: just its numbers (DPS, armour: what mostly prices a weapon or armour), else any n-2 mods
+        first = (ratio, n - 1 if n >= 3 else None, None,
+                 ("any %d of %d mods" % (n - 1, n) if n >= 3 else "%d mod%s" % (n, "" if n == 1 else "s"))
+                 + own + ", %s of yours" % band_text(ratio))
+        steps = [first]
+        if props and n:
+            steps.append((ratio - 0.1, None, props, "its own numbers only, %s of yours" % band_text(ratio - 0.1)))
+        elif n >= 3:
+            steps.append((ratio - 0.1, n - 2, None, "any %d of %d mods, %s of yours" % (n - 2, n,
+                                                                                         band_text(ratio - 0.1))))
+    elif chosen:
+        what = "%d filter%s" % (len(chosen), "" if len(chosen) == 1 else "s")
+        steps = [(ratio, None, None, what + (", your values" if bounds else ", %s of yours" % band_text(ratio)))]
+    elif base or item["rarity"] == "Unique":
+        steps = [(ratio, None, None, "name and base" if item["rarity"] == "Unique" else "base type only")]
     else:
-        steps = [(stats, None, ratio, "%d mod%s, rolls %s of yours" % (n, "" if n == 1 else "s", band(ratio)))
-                 ] if stats else []
-    if not steps and not base and item["rarity"] != "Unique":
         return None                                   # nothing to search on
-    if not steps:
-        steps = [(None, None, ratio, "name and base" if item["rarity"] == "Unique" else "base type only")]
-    result, used = None, ""
-    for flt, count, r, what in steps:
-        result = search(league, build_query(item, base, flt, count, r))
-        used = what
+    result = body = used = used_filters = None
+    for r, count, rows, what in steps:
+        used_filters = filters(r, rows)
+        body = build_query(item, base, [(mods[i]["stat"][0], *used_filters[i]) for i in used_filters], count)
+        result, used = search(league, body), what
         if result.get("total"):              # any listing will do: each costs a search from the shared limit
             break
     rows = listing_rows(fetch(result) if result.get("total") else [], rates)
     return {"total": result.get("total", 0), "rows": rows, "prices": [x["ex"] for x in rows if x["ex"] is not None],
-            "searched": used, "link": link(league, result), "mods": mods, "chosen": chosen}
+            "searched": used, "link": link(league, body), "query_id": result.get("id"), "mods": mods,
+            "chosen": set(used_filters), "filters": used_filters}
 
 
 def guarded(fn, *args):

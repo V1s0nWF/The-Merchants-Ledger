@@ -72,12 +72,23 @@ class App:
         self.queue_job(text, item, None)
         self.ui.put(("checking", item))
 
-    def queue_job(self, text, item, chosen, live=False):
+    def queue_job(self, text, item, chosen, live=False, bounds=None):
         try:
             self.jobs.get_nowait()       # a newer request replaces one still waiting
         except queue.Empty:
             pass
-        self.jobs.put((text, item, chosen, live))
+        self.jobs.put((text, item, chosen, live, bounds))
+
+    def search_with(self, chosen, bounds):
+        """The pop-up's editor: search with the ticked rows and the values typed in."""
+        if self.current:
+            self.queue_job(*self.current, chosen, False, bounds)
+
+    def check_listing(self, listing_id, query_id):
+        """Is a listing still for sale? Asked off the window's thread; the answer goes back to the pop-up."""
+        def ask():
+            self.ui.put(("listing", (listing_id, trade.still_listed(listing_id, query_id))))
+        threading.Thread(target=ask, daemon=True).start()
 
     def go_live(self):
         """'Check live listings' on a unique priced by poe2scout."""
@@ -98,12 +109,12 @@ class App:
     def worker(self):
         while not self._stop.is_set():
             try:
-                text, item, chosen, live = self.jobs.get(timeout=1)
+                text, item, chosen, live, bounds = self.jobs.get(timeout=1)
             except queue.Empty:
                 continue
             try:
                 key = (text, None if chosen is None else frozenset(chosen), live, self.league,
-                       self.settings.get("roll_percent", 80))
+                       self.settings.get("roll_percent", 80), tuple(sorted((bounds or {}).items())))
                 hit = self.cache.get(key)
                 if hit and time.monotonic() - hit[0] < CACHE_FOR:
                     result = dict(hit[1], budget=trade.LIMITER.budget())   # the count moves on; the price doesn't
@@ -111,7 +122,8 @@ class App:
                     if not self.scout.items:  # the very first start: nothing saved yet, so wait for it once
                         self.ui.put(("checking", (item, "Loading market prices: first start only, about a minute...")))
                         self.scout.refresh(self.league or "Standard")
-                    result = appraise.appraise(item, self.league, self.scout, self.settings, chosen, live=live)
+                    result = appraise.appraise(item, self.league, self.scout, self.settings, chosen, live=live,
+                                               bounds=bounds)
                     self.cache[key] = (time.monotonic(), result)
                 self.last_link = result["link"] or self.last_link
                 self.ui.put(("result", result))
@@ -172,7 +184,9 @@ class App:
                     elif what == "failed":
                         popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
                     elif what == "result":
-                        popup.show_result(data, self.recheck, self.go_live)
+                        popup.show_result(data, self.recheck, self.go_live, self.search_with, self.check_listing)
+                    elif what == "listing":
+                        popup.listing_state(*data)
                     elif what == "settings":
                         settings.toggle(data if win.is_game(data) else None)
             except queue.Empty:

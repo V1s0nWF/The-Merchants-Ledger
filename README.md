@@ -21,8 +21,15 @@ in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
 
 In the pop-up:
 
-- **Mods searched**: click a mod to tick or untick it; the market is checked again with your choice.
-- **Cheapest listed**: the cheapest listings like yours; click one, or **Open on trade site**, to see them there.
+- **Mods searched**: click a mod to tick or untick it; the market is checked again with your choice. Weapons and
+  armour also list their own numbers (physical/elemental/total DPS, armour, evasion, energy shield, block, Spirit):
+  a weapon is searched by the DPS that matters, not the damage mods already inside it.
+- **Edit values**: type your own minimum and maximum for any row, like Exiled Exchange 2's filters, then Search
+  (Enter) or Cancel (Esc). The pop-up takes the keyboard only while you type, then hands it back to the game.
+- Corrupted items are compared with corrupted ones, unidentified with unidentified.
+- **Cheapest listed**: the cheapest listings like yours. Click one and the app first checks it's still for sale
+  (it's marked SOLD if not), then opens the search. **Open on trade site** links carry the search itself, so they
+  never expire.
 - It hides after a few seconds, but stays while the mouse is on it.
 
 **Ctrl+Space** in the game (or Settings in the tray menu) opens the settings: league, "worth selling" price, how

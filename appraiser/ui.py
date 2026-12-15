@@ -12,6 +12,15 @@ import webbrowser
 
 from . import APP_NAME, NOTICE, VERSION
 from .appraise import fmt
+from .trade import value_band
+
+
+def number(text):
+    """A typed value: '45', '4.5', '' (no limit) or something unreadable (also no limit)."""
+    try:
+        return float(text.strip().replace(",", "."))
+    except ValueError:
+        return None
 
 BG, PANEL, HOVER, FG, FG2, DIM, LINE = "#0b0f15", "#101722", "#18222f", "#e8edf3", "#a9b4c2", "#6f7c8c", "#1f2833"
 GOOD, WARN, BAD = "#5fd38d", "#f2b84b", "#f2647a"
@@ -66,12 +75,14 @@ class Popup:
         self.pos = (0, 0)
         self.hide_at = 0.0
         self.r = self.item = None
-        self.on_toggle = self.on_live = None
+        self.on_toggle = self.on_live = self.on_search = self.on_listing = None
+        self.editing, self.entries, self.notes, self.game = False, {}, {}, None
         self.spin = None
         self.animating = self.ticking = False
 
     # ------------------------------------------------------------------ what it shows
     def show_checking(self, item, text="Checking prices...", failed=False):
+        self.end_edit(refocus=False)
         self.r, self.item = None, item
         self.draw(item, None, text, spinning=not failed)
         self.appear(keep_open=not failed)
@@ -82,10 +93,66 @@ class Popup:
             self.draw(self.r["item"], self.r, text)
             self.hide_at = time.monotonic() + 30
 
-    def show_result(self, r, on_toggle, on_live=None):
+    def show_result(self, r, on_toggle, on_live=None, on_search=None, on_listing=None):
+        was_editing = self.editing
+        self.end_edit(refocus=was_editing)             # a search from the editor: back to the game
         self.r, self.item, self.on_toggle, self.on_live = dict(r), r["item"], on_toggle, on_live
+        self.on_search, self.on_listing, self.notes = on_search, on_listing, {}
         self.draw(r["item"], self.r)
         self.appear()
+
+    # ------------------------------------------------------------------ editing values (like EE2's filters)
+    def start_edit(self):
+        """Type your own min and max for each row. The pop-up takes the keyboard until you search or cancel."""
+        if not self.r or self.editing:
+            return
+        self.game = self.win.foreground()
+        self.editing = True
+        self.win.allow_focus(self.top.winfo_id())
+        self.draw(self.r["item"], self.r)
+        self.hide_at = time.monotonic() + 600
+        self.top.focus_force()
+        first = next(iter(self.entries.values()), None)
+        if first:
+            first[0].focus_set()
+            first[0].select_range(0, "end")
+
+    def end_edit(self, refocus=True):
+        if not self.editing:
+            return
+        self.editing = False
+        self.entries = {}
+        self.win.catch_clicks(self.top.winfo_id())     # clicks only again: the keyboard goes back to the game
+        if refocus:
+            self.win.focus(self.game)
+
+    def cancel_edit(self):
+        self.end_edit()
+        if self.r:
+            self.draw(self.r["item"], self.r)
+            self.hide_at = time.monotonic() + float(self.settings.get("popup_seconds", 3))
+
+    def run_edit(self):
+        """Search with the ticked rows and the values typed in."""
+        if not (self.r and self.on_search):
+            return
+        bounds = {}
+        for i, (lo, hi) in self.entries.items():
+            if i in self.r["chosen"]:
+                bounds[i] = (number(lo.get()), number(hi.get()))
+        self.busy("Searching with your values...")
+        self.on_search(set(self.r["chosen"]), bounds)
+
+    def listing_state(self, listing_id, state):
+        """The answer to 'is this listing still up?': open the search, or say it's gone."""
+        if not self.r:
+            return
+        if state is False:
+            self.notes[listing_id] = "SOLD"
+        else:
+            self.notes.pop(listing_id, None)
+            webbrowser.open(self.r["link"])
+        self.draw(self.r["item"], self.r)
 
     def flip(self, i):
         """Tick or untick a mod: show it at once, then search again."""
@@ -183,12 +250,22 @@ class Popup:
 
         # mods: tick to search again
         if r and r["mods"]:
-            y = self.section(y + 8 * k, "Mods searched" if r["source"] == "trade" else "Mods",
-                             "click to tick or untick", F, W, pad, k)
+            for child in [e for pair in self.entries.values() for e in pair]:
+                child.destroy()
+            self.entries = {}
+            title = "Filters" if self.editing else "Mods searched" if r["source"] == "trade" else "Mods"
+            y = self.section(y + 8 * k, title, "", F, W, pad, k)
+            if not self.editing and self.on_search and any(m["stat"] for m in r["mods"]):
+                e = c.create_text(W - pad - 2 * k, y - 6 * k, anchor="se", text="EDIT VALUES", font=F["head"],
+                                  fill=acc, tags=("edit",))
+                self.hover(e, acc, acc2)
+                c.tag_bind("edit", "<Button-1>", lambda e: self.start_edit())
             top = y
             y += 4 * k
             for i, m in enumerate(r["mods"]):
-                y = self.mod_row(i, m, i in r["chosen"], y, F, W, pad, k, acc, acc2)
+                y = self.mod_row(i, m, i in r["chosen"], y, F, W, pad, k, acc, acc2, r.get("filters", {}).get(i))
+            if self.editing:
+                y = self.edit_buttons(y + 6 * k, F, W, pad, k, acc)
             y += 4 * k
             self.panel(pad, top, W - pad, y, k)
 
@@ -275,7 +352,25 @@ class Popup:
         c.tag_bind(tag, "<Leave>", lambda e: (c.itemconfigure(box, fill=PANEL), c.configure(cursor="")))
         c.tag_bind(tag, "<Button-1>", lambda e: action())
 
-    def mod_row(self, i, m, on, y, F, W, pad, k, acc, acc2):
+    def edit_buttons(self, y, F, W, pad, k, acc):
+        c = self.c
+        for tag, text, x1, fill, colour, action in (
+                ("search", "SEARCH  ⏎", W - pad - 12 * k, acc, BG, self.run_edit),
+                ("cancel", "CANCEL", None, PANEL, FG2, self.cancel_edit)):
+            right = x1 if x1 else self.edit_left - 10 * k
+            t = c.create_text(right - 12 * k, y + 5 * k, anchor="ne", text=text, font=F["head"], fill=colour,
+                              tags=(tag,))
+            x0, y0, xx1, y1 = c.bbox(t)
+            b = c.create_polygon(rounded(x0 - 12 * k, y0 - 5 * k, xx1 + 12 * k, y1 + 5 * k, 6 * k), smooth=True,
+                                 fill=fill, outline=acc, tags=(tag,))
+            c.tag_raise(t)
+            c.tag_bind(tag, "<Button-1>", lambda e, a=action: a())
+            c.tag_bind(tag, "<Enter>", lambda e: c.configure(cursor="hand2"))
+            c.tag_bind(tag, "<Leave>", lambda e: c.configure(cursor=""))
+            self.edit_left = x0 - 12 * k
+        return y1 + 9 * k
+
+    def mod_row(self, i, m, on, y, F, W, pad, k, acc, acc2, used=None):
         c = self.c
         tag = "mod%d" % i
         x = pad + 12 * k
@@ -290,12 +385,34 @@ class Popup:
         if on:
             c.create_line(x + 3 * k, y + 4 * k + s * .55, x + s * .42, y + 4 * k + s * .8, x + s - 2.5 * k,
                           y + 4 * k + s * .25, fill=BG, width=max(2, round(1.8 * k)), tags=(tag,))
+        room = 150 * k if self.editing else 100 * k
         t = c.create_text(x + 20 * k, y + 3 * k, anchor="nw", text=text, font=F["row"], fill=FG if on else DIM,
-                          width=W - 2 * pad - 90 * k, tags=(tag,))
-        if m.get("kind", "explicit") != "explicit":
-            c.create_text(W - pad - 12 * k, y + 5 * k, anchor="ne", text=m["kind"], font=F["tiny"], fill=acc2,
-                          tags=(tag,))
-        y1 = c.bbox(t)[3] + 4 * k
+                          width=W - 2 * pad - room, tags=(tag,))
+        right = W - pad - 12 * k
+        if self.editing:                               # min and max boxes, filled with what was searched
+            lo, hi = used if used else value_band(m["stat"][1], float(self.settings.get("roll_percent", 80)) / 100)
+            boxes = []
+            for value in (hi, lo):
+                e = tk.Entry(c, width=6, font=F["row"], bg=BG, fg=FG, insertbackground=FG, relief="flat",
+                             justify="right", highlightthickness=1, highlightbackground=LINE, highlightcolor=acc)
+                e.insert(0, "" if value is None else "%g" % value)
+                e.bind("<Return>", lambda ev: self.run_edit())
+                e.bind("<Escape>", lambda ev: self.cancel_edit())
+                c.create_window(right, y + 2 * k, anchor="ne", window=e)
+                c.update_idletasks()
+                right -= e.winfo_reqwidth() + 6 * k
+                boxes.append(e)
+            self.entries[i] = (boxes[1], boxes[0])
+        else:
+            label = []
+            if m.get("kind", "explicit") not in ("explicit", "property"):
+                label.append(m["kind"])
+            if on and used and any(v is not None for v in used):
+                label.append("–".join("" if v is None else "%g" % v for v in used))
+            if label:
+                c.create_text(right, y + 5 * k, anchor="ne", text="  ·  ".join(label), font=F["tiny"],
+                              fill=acc2 if on else DIM, tags=(tag,))
+        y1 = max(c.bbox(t)[3] + 4 * k, y + (26 * k if self.editing else 0))
         self.row_box(tag, y, y1, W, pad, k, lambda: self.flip(i))
         return y1
 
@@ -308,7 +425,12 @@ class Popup:
             c.create_text(c.bbox(p)[2] + 8 * k, y + 4 * k, anchor="nw", text=x["price"], font=F["tiny"], fill=DIM,
                           tags=(tag,))
         right = W - pad - 12 * k
-        if x["when"]:                                  # listed in the last hour: likely still there
+        note = self.notes.get(x.get("id"))
+        if note:                                       # sold, or being checked
+            a = c.create_text(right, y + 4 * k, anchor="ne", text=note, font=F["tag"], tags=(tag,),
+                              fill=BAD if note == "SOLD" else FG2)
+            right = c.bbox(a)[0] - 10 * k
+        elif x["when"]:                                # listed in the last hour: likely still there
             fresh = x["when"] == "now" or x["when"].endswith("m")
             a = c.create_text(right, y + 4 * k, anchor="ne", text=x["when"], font=F["tiny"], tags=(tag,),
                               fill=GOOD if fresh else DIM)
@@ -316,8 +438,19 @@ class Popup:
         c.create_text(right, y + 4 * k, anchor="ne", tags=(tag,), font=F["tiny"], fill=DIM, text=x["seller"][:18])
         y1 = c.bbox(p)[3] + 4 * k
         if link:
-            self.row_box(tag, y, y1, W, pad, k, lambda: webbrowser.open(link))
+            self.row_box(tag, y, y1, W, pad, k, lambda: self.open_listing(x))
         return y1
+
+    def open_listing(self, x):
+        """Check the listing is still up before sending you to it (one quick fetch, no search)."""
+        if self.notes.get(x.get("id")) == "SOLD":
+            return
+        if self.on_listing and x.get("id") and self.r.get("query_id"):
+            self.notes[x["id"]] = "checking..."
+            self.draw(self.r["item"], self.r)
+            self.on_listing(x["id"], self.r["query_id"])
+        else:
+            webbrowser.open(self.r["link"])
 
     # ------------------------------------------------------------------ motion
     def resize(self, W, H):
@@ -412,6 +545,9 @@ class Popup:
         """Hide when the time is up, unless the mouse is on the pop-up. Runs only while it's showing."""
         if not (self.visible and self.mapped):
             self.ticking = False
+            return
+        if self.editing:
+            self.top.after(120, self._tick)
             return
         pos = self.win.cursor()
         (x0, y0), (w, h) = self.pos, self.size
