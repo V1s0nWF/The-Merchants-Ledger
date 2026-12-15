@@ -15,8 +15,15 @@ in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
 - **[poe2scout](https://poe2scout.com)** for currency, gems, runes and other stackables, for exchange rates, and,
   when nothing is listed right now, for what the item sold for before.
 
-Right-click the tray icon to pick the league, set the "worth selling" price, open the last search on the trade site,
-or check for updates. Updates are signed and install themselves at the next start.
+In the pop-up:
+
+- **Mods searched**: click a mod to tick or untick it; the market is checked again with your choice.
+- **Cheapest listed**: the cheapest listings like yours; click one, or **Open on trade site**, to see them there.
+- It hides after a few seconds, but stays while the mouse is on it.
+
+**Ctrl+Space** in the game (or Settings in the tray menu) opens the settings: league, "worth selling" price, how
+closely rolls must match, how many listings to show, how long the pop-up stays, colour, size and opacity.
+Updates are signed and install themselves at the next start.
 
 ## Fair play
 

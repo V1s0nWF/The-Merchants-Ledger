@@ -115,6 +115,13 @@ class Windows:
         if not style & COMPOSITED:
             self.set_long(hwnd, -20, style | COMPOSITED)
 
+    def dark_title(self, window_id):
+        """A dark title bar (Windows 10 20H1+/11), to match the dark window."""
+        try:
+            ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(self.root(window_id), 20, ctypes.byref(ctypes.c_int(1)), 4)
+        except (OSError, AttributeError):
+            pass
+
     def move(self, window_id, x, y):
         """Put a window's top-left corner at (x, y) without resizing it, raising it or giving it focus."""
         self.user.SetWindowPos(self.root(window_id), None, x, y, 0, 0, 0x1 | 0x4 | 0x10)  # NOSIZE, NOZORDER, NOACTIVATE

@@ -134,6 +134,7 @@ class Tray:
         now = float(self.app.settings.get("sell_threshold_ex", 3))
         for i, ex in enumerate(THRESHOLDS):
             user32.AppendMenuW(threshold, MF_STRING | (MF_CHECKED if ex == now else 0), 200 + i, f"{ex} Exalted")
+        user32.AppendMenuW(menu, MF_STRING, 7, "Settings\tCtrl+Space")
         user32.AppendMenuW(menu, MF_STRING | (0 if self.app.last_link else MF_GRAYED), 1, "Open the last trade search")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_POPUP, leagues, f"League: {self.app.league or '...'}")
@@ -156,6 +157,8 @@ class Tray:
             self.app.set_league(self.app.leagues[cmd - 100])
         elif 200 <= cmd < 200 + len(THRESHOLDS):
             self.app.set_setting("sell_threshold_ex", THRESHOLDS[cmd - 200])
+        elif cmd == 7:
+            self.app.ui.put(("settings", None))
         elif cmd == 6:
             store.ensure_dirs()
             os.startfile(str(store.HOME))

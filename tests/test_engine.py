@@ -106,6 +106,31 @@ class Engine(unittest.TestCase):
         with self.assertRaises(trade.Busy):           # a third within 10 s would use the last allowed one
             lim.wait_turn("search", max_wait=1)
 
+    def test_limiter_reads_shared_state(self):
+        lim = trade.Limiter()        # other programs on this connection used 4 of 5: wait the 10 s out
+        lim.learn("search", {"X-Rate-Limit-Ip": "5:10:60,15:60:300", "X-Rate-Limit-Ip-State": "4:10:0,4:60:0"})
+        with self.assertRaises(trade.Busy):
+            lim.wait_turn("search", max_wait=1)
+        lim = trade.Limiter()        # locked out: wait as long as the site says
+        lim.learn("fetch", {"X-Rate-Limit-Ip": "12:4:10", "X-Rate-Limit-Ip-State": "13:4:9"})
+        with self.assertRaises(trade.Busy) as e:
+            lim.wait_turn("fetch", max_wait=1)
+        self.assertGreater(e.exception.seconds, 8)
+
+    def test_same_stat_twice_adds_up(self):
+        item = items.parse_item(RARE.replace("30% increased Movement Speed", "+20 to maximum Life") + "Fractured Item\n")
+        mods = trade.mod_list(item)
+        self.assertEqual(mods[0]["text"], "+76 to maximum Life")
+        self.assertEqual(mods[0]["stat"], ("explicit.life", 76.0))
+        self.assertEqual(len(mods), 3)
+        self.assertTrue(item["fractured"])
+
+    def test_built_in_mods_start_unticked(self):
+        mods = [{"stat": ("a", 1), "kind": "implicit"}, {"stat": ("b", 1), "kind": "explicit"},
+                {"stat": None, "kind": "explicit"}, {"stat": ("c", 1), "kind": "fractured"}]
+        self.assertEqual(trade.default_choice({"rarity": "Rare"}, mods), {1, 3})
+        self.assertEqual(trade.default_choice({"rarity": "Unique"}, mods), set())
+
     def test_not_an_item(self):
         self.assertIsNone(items.parse_item("hello"))
 

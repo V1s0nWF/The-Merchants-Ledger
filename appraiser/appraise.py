@@ -1,4 +1,6 @@
 """Turn a copied item into a price and a verdict: keep it, sell it on the market, or vendor it."""
+from urllib.parse import quote
+
 from . import trade
 
 
@@ -36,35 +38,32 @@ def verdict(item, value, threshold):
     return "vendor", "Vendor it: not worth listing (under %s ex)." % fmt(threshold)
 
 
-def appraise(item, league, scout, settings, use_trade=True):
-    """Everything the price pop-up shows for one item."""
+def appraise(item, league, scout, settings, chosen=None, use_trade=True):
+    """Everything the price pop-up shows for one item. chosen: the mod indexes the player ticked (None = automatic)."""
     rates = scout.rates()
     threshold = float(settings.get("sell_threshold_ex", 3))
-    out = {"item": item, "value": None, "each": None, "lines": [], "link": None, "source": None, "error": None}
+    out = {"item": item, "league": league, "value": None, "lines": [], "link": None, "source": None, "error": None,
+           "mods": [], "chosen": set(), "rows": [], "total": None}
     entry = scout.find(item)
     stack = item["stack"] or 1
+    if item["stack"] is not None:                             # currency and the like: the Currency Exchange
+        out["link"] = trade.SITE + "/trade2/exchange/poe2/" + quote(league)
     if entry and entry.get("CurrentPrice") and (item["stack"] is not None or item["rarity"] in ("Currency", "Gem")
                                                  or not use_trade):
-        out["each"] = entry["CurrentPrice"]
-        out["value"] = out["each"] * stack
-        out["source"] = "poe2scout"
+        out["value"], out["source"] = entry["CurrentPrice"] * stack, "poe2scout"
         if stack > 1:
-            out["lines"].append("%s each × %d" % (money(out["each"], rates), stack))
+            out["lines"].append("%s each × %d" % (money(entry["CurrentPrice"], rates), stack))
     elif use_trade and item["stack"] is None:
-        found, err = trade.guarded(trade.price_item, item, league, rates)
+        ratio = float(settings.get("roll_percent", 80)) / 100
+        found, err = trade.guarded(trade.price_item, item, league, rates, chosen, ratio)
         out["error"] = err
         if found:
-            out["link"], out["source"] = found["link"], "trade"
-            prices = found["prices"]
-            out["value"] = trade.estimate(prices)
-            if found["total"]:
-                out["lines"].append("%d listed · cheapest %s" % (found["total"], money(prices[0], rates))
-                                    if prices else "%d listed (prices in currencies I can't value)" % found["total"])
-            else:
-                out["lines"].append("None listed right now")
+            out.update(link=found["link"], source="trade", rows=found["rows"], total=found["total"],
+                       mods=found["mods"], chosen=found["chosen"])
+            out["value"] = trade.estimate(found["prices"])
             out["lines"].append("Searched: " + found["searched"])
-            if found["unmatched"]:
-                out["lines"].append("%d mod(s) couldn't be searched" % found["unmatched"])
+            if not found["total"]:
+                out["lines"].append("None listed right now")
     if out["value"] is None and entry:                       # nothing listed now: what it sold for before
         hist = scout.history(league, entry["ItemId"]) if entry.get("ItemId") else []
         if hist:
@@ -75,5 +74,6 @@ def appraise(item, league, scout, settings, use_trade=True):
             out["value"], out["source"] = entry["CurrentPrice"] * stack, "poe2scout"
     out["money"] = money(out["value"], rates)
     out["verdict"] = verdict(item, out["value"], threshold)
+    if out["value"] is None and out["total"] == 0 and len(out["chosen"]) > 1:
+        out["verdict"] = ("unknown", "Nothing listed like this: untick a few mods to widen the search.")
     return out
-

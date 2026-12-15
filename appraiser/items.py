@@ -3,7 +3,7 @@ import re
 
 TAG = re.compile(r"\s*\((implicit|rune|enchant|crafted|fractured|desecrated)\)$", re.I)
 RANGE = re.compile(r"(-?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")   # 56(50-59)
-FLAGS = {"Corrupted": "corrupted", "Unidentified": "unid", "Mirrored": "mirrored"}
+FLAGS = {"Corrupted": "corrupted", "Unidentified": "unid", "Mirrored": "mirrored", "Fractured Item": "fractured"}
 UNUSABLE = "You cannot use this item"            # "You cannot use this item. Its stats will be ignored"
 HELP_TEXT = re.compile(r"^(Place into|Right click|Shift click|Can be used|Travel to|This item|Use this)", re.I)
 
@@ -34,7 +34,7 @@ def parse_item(text):
         return None
     item = {"cls": lines[0][12:].strip(), "rarity": "", "name": "", "base": "", "ilvl": 0, "quality": 0,
             "sockets": 0, "req": 1, "gem_level": None, "tier": None, "stack": None, "corrupted": False,
-            "unid": False, "mirrored": False, "unusable": False, "mods": []}
+            "unid": False, "mirrored": False, "fractured": False, "unusable": False, "mods": []}
     names, head, seen_ilvl, in_mods, meta, section = [], True, False, False, {}, []
     gem = "Gem" in item["cls"]
 

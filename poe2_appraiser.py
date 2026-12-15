@@ -1,6 +1,6 @@
 """PoE2 Appraiser: hover an item in Path of Exile 2, press Ctrl+C, and a pop-up says what it's worth.
 
-    pyw -3 poe2_appraiser.py              run it (tray icon, no window)
+    pyw -3 poe2_appraiser.py              run it (tray icon; Ctrl+Space in the game opens the settings)
     py -3 poe2_appraiser.py --check FILE  price one copied item saved in a text file, and print the answer
 
 Nothing is ever sent to the game: the app only reads the clipboard after you copy an item yourself.
@@ -16,6 +16,7 @@ from appraiser.tray import Tray
 from appraiser.updater import Updater
 
 CACHE_FOR = 300            # the same item copied again within 5 minutes reuses its answer
+HOTKEYS = {"settings": (0x0002, 0x20)}    # Ctrl+Space, only while the game (or our own window) is in front
 
 
 class App:
@@ -27,7 +28,8 @@ class App:
         self.ui = queue.Queue()
         self.jobs = queue.Queue(maxsize=1)
         self.cache = {}
-        self.tray = self.updater = None
+        self.tray = self.updater = self.win = self.root = self.popup = None
+        self.last_copy, self.current, self.chosen_now, self.pending = ("", 0.0), None, None, None
 
     # ---------------------------------------------------------------- data
     def load_data(self):
@@ -55,31 +57,51 @@ class App:
     # ---------------------------------------------------------------- copies
     def on_copy(self, win):
         text = win.clipboard()
+        if text == self.last_copy[0] and time.monotonic() - self.last_copy[1] < 1.5:
+            return                       # Windows tells us about one copy several times
+        self.last_copy = (text, time.monotonic())
         item = items.parse_item(text)
         if not item:
             return
+        self.current = (text, item)
+        self.queue_job(text, item, None)
+        self.ui.put(("checking", item))
+
+    def queue_job(self, text, item, chosen):
         try:
-            self.jobs.get_nowait()       # a newer copy replaces one still waiting
+            self.jobs.get_nowait()       # a newer request replaces one still waiting
         except queue.Empty:
             pass
-        self.jobs.put((text, item))
-        self.ui.put(("checking", item))
+        self.jobs.put((text, item, chosen))
+
+    def recheck(self, chosen):
+        """A mod was ticked or unticked in the pop-up: search again with the new choice (after a short pause, so a
+        few quick clicks make one search, not several)."""
+        if not self.current:
+            return
+        self.popup.busy()
+        self.chosen_now = chosen
+        if self.pending:
+            self.root.after_cancel(self.pending)
+        self.pending = self.root.after(600, lambda: self.queue_job(*self.current, self.chosen_now))
 
     def worker(self):
         while not self._stop.is_set():
             try:
-                text, item = self.jobs.get(timeout=1)
+                text, item, chosen = self.jobs.get(timeout=1)
             except queue.Empty:
                 continue
             try:
-                hit = self.cache.get(text)
+                key = (text, None if chosen is None else frozenset(chosen), self.league,
+                       self.settings.get("roll_percent", 80))
+                hit = self.cache.get(key)
                 if hit and time.monotonic() - hit[0] < CACHE_FOR:
                     result = hit[1]
                 else:
                     if not self.scout.items:
                         self.scout.refresh(self.league or "Standard")
-                    result = appraise.appraise(item, self.league, self.scout, self.settings)
-                    self.cache[text] = (time.monotonic(), result)
+                    result = appraise.appraise(item, self.league, self.scout, self.settings, chosen)
+                    self.cache[key] = (time.monotonic(), result)
                 self.last_link = result["link"] or self.last_link
                 self.ui.put(("result", result))
             except Exception as e:
@@ -98,27 +120,33 @@ class App:
         self._stop.set()
         self.ui.put(("quit", None))
 
+    def on_key(self, action):
+        # Ctrl+Space in the game, or the app started a second time: the settings window
+        self.ui.put(("settings", self.win.foreground()))
+
     def run(self):
-        win = winapi.Windows()
+        self.win = win = winapi.Windows()
         win.sharp_text()
         import tkinter as tk
-        root = tk.Tk()
+        self.root = root = tk.Tk()
         root.withdraw()
         # pyw has no console: anything that breaks goes to errors.log instead of vanishing
         root.report_callback_exception = lambda kind, err, tb: store.log_error("window update failed", err)
         threading.excepthook = lambda a: store.log_error(f"{a.thread.name} thread failed", a.exc_value)
-        popup = ui.Popup(root, win)
+        self.popup = popup = ui.Popup(root, win, self.settings)
+        settings = ui.Settings(root, self)
         self.tray = Tray(self)
         self.tray.start()
         self.updater = Updater(self)
         for target in (self.load_data, self.worker, self.updater.run):
             threading.Thread(target=target, daemon=True).start()
         where = lambda hwnd: "game" if win.is_game(hwnd) else "own" if win.is_own(hwnd) else None
-        threading.Thread(target=winapi.watch, daemon=True, args=(win, self._stop, dict, where, self.on_key,
-                                                                  lambda: self.on_copy(win))).start()
+        threading.Thread(target=winapi.watch, daemon=True, args=(win, self._stop, lambda: HOTKEYS, where,
+                                                                  self.on_key, lambda: self.on_copy(win))).start()
         if not self.settings.get("welcomed"):
             self.set_setting("welcomed", True)
-            root.after(1500, self.toast, "Running in the tray. Hover an item in the game and press Ctrl+C. " + NOTICE)
+            root.after(1500, self.toast, "Running in the tray. Hover an item in the game and press Ctrl+C; "
+                                         "Ctrl+Space for settings. " + NOTICE)
 
         def pump():
             try:
@@ -129,22 +157,19 @@ class App:
                         root.quit()
                         return
                     if what == "checking":
-                        popup.show(data["name"], data["rarity"], [("Checking prices...", ui.DIM, 10, False)], True)
+                        popup.show_checking(data)
                     elif what == "failed":
-                        popup.show(data["name"], data["rarity"], [("Price check failed (see errors.log).",
-                                                                   ui.VERDICT["vendor"], 10, False)])
+                        popup.show_checking(data, "Price check failed (details in errors.log).")
                     elif what == "result":
-                        popup.show(data["item"]["name"], data["item"]["rarity"], ui.rows_for(data))
+                        popup.show_result(data, self.recheck)
+                    elif what == "settings":
+                        settings.toggle(data if win.is_game(data) else None)
             except queue.Empty:
                 pass
             root.after(50, pump)
 
         root.after(50, pump)
         root.mainloop()
-
-    def on_key(self, action):
-        if action == "open":       # started again while running: nothing to open, so say we're here
-            self.toast("Already running: hover an item in the game and press Ctrl+C.")
 
 
 def check_file(path):
