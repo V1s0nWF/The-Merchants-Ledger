@@ -27,15 +27,16 @@ def fmt(n):
     return "%.2f" % n
 
 
-def verdict(item, value, threshold):
-    """(kind, text). kind is keep, market, vendor or unknown."""
+def verdict(item, value, threshold, listed=False):
+    """(kind, text). kind is keep, market, vendor or unknown. listed: the value is the cheapest live listing."""
     if item["stack"] is not None:
         return "keep", "Keep it: currency. Trade it on the Currency Exchange if you don't need it."
     if value is None:
         return "unknown", "No price found: vendor it unless you want to use it."
+    worth = ("similar or better ones start at %s ex" if listed else "worth about %s ex") % fmt(value)
     if value >= threshold:
-        return "market", "Sell it on the market."
-    return "vendor", "Vendor it: not worth listing (under %s ex)." % fmt(threshold)
+        return "market", "Sell it: %s." % worth
+    return "vendor", "Vendor it: %s (under %s ex)." % (worth, fmt(threshold))
 
 
 def appraise(item, league, scout, settings, chosen=None, use_trade=True):
@@ -60,7 +61,12 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True):
         if found:
             out.update(link=found["link"], source="trade", rows=found["rows"], total=found["total"],
                        mods=found["mods"], chosen=found["chosen"])
-            out["value"] = trade.estimate(found["prices"])
+            prices = found["prices"]
+            out["value"] = trade.estimate(prices)
+            if len(prices) > 1 and prices[-1] > prices[0] * 1.2:
+                out["lines"].append("Listed from %s to %s%s" % (fmt(prices[0]), fmt(prices[-1]),
+                                                               " ex" if len(found["rows"]) == found["total"] else
+                                                               " ex (cheapest %d)" % len(found["rows"])))
             out["lines"].append("Searched: " + found["searched"])
             if not found["total"]:
                 out["lines"].append("None listed right now")
@@ -69,11 +75,12 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True):
         if hist:
             when, price, _ = hist[0]
             out["value"], out["source"] = price * stack, "history"
-            out["lines"].append("Not listed now. Last known price %s on %s" % (money(price, rates), when))
+            out["lines"].append(("Last known price on %s (poe2scout)" if out["error"] else
+                                 "None listed now. Last known price on %s (poe2scout)") % when)
         elif entry.get("CurrentPrice"):
             out["value"], out["source"] = entry["CurrentPrice"] * stack, "poe2scout"
     out["money"] = money(out["value"], rates)
-    out["verdict"] = verdict(item, out["value"], threshold)
+    out["verdict"] = verdict(item, out["value"], threshold, out["source"] == "trade")
     if out["value"] is None and out["total"] == 0 and len(out["chosen"]) > 1:
         out["verdict"] = ("unknown", "Nothing listed like this: untick a few mods to widen the search.")
     return out

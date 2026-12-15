@@ -90,8 +90,10 @@ class Engine(unittest.TestCase):
         self.assertEqual((q["name"], q["type"]), ("Goldrim", "Felt Cap"))
 
     def test_estimate_and_verdict(self):
-        self.assertEqual(trade.estimate([1, 10, 11, 12, 50]), 11.5)
+        # the gloves of 2026-12-16: two like them at 2 ex, then better ones; worth 2, not the 12 the median said
+        self.assertEqual(trade.estimate([2.0, 2.0, 12.3, 12.3, 18.4, 30.7, 154.9, 154.9, 1394.3]), 2.0)
         self.assertEqual(trade.estimate([4]), 4)
+        self.assertIsNone(trade.estimate([]))
         item = items.parse_item(RARE)
         self.assertEqual(appraise.verdict(item, 1.0, 3)[0], "vendor")
         self.assertEqual(appraise.verdict(item, 5.0, 3)[0], "market")

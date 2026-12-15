@@ -47,7 +47,7 @@ class Limiter:
         self.hold_until = {k: 0.0 for k in DEFAULT_RULES}
         self.lock = threading.Lock()
 
-    def wait_turn(self, policy, max_wait=8):
+    def wait_turn(self, policy, max_wait=15):   # a short wait beats a failed check
         """Sleep until one more request keeps us under every rule (with one to spare). Raises Busy if that's long."""
         with self.lock:
             now = time.monotonic()
@@ -248,12 +248,10 @@ def listing_rows(listings, rates):
 
 
 def estimate(prices):
-    """A fair asking price: the middle of the 5 cheapest listings, skipping the single cheapest when there are 4 or
-    more (one very low listing is often bait or already sold). Pricier listings may never sell, so they don't count."""
-    if not prices:
-        return None
-    use = prices[1:] if len(prices) >= 4 else prices
-    return statistics.median(use[:5])
+    """What the item can sell for: the cheapest listing found. The search only finds items at least as good as yours
+    (each mod at least a share of your roll), and Instant Buyout prices are real (anyone can pay them now), so nobody
+    pays more for yours than for the cheapest of those. Pricier listings are better items or wishful asking prices."""
+    return min(prices) if prices else None
 
 
 def link(league, result):

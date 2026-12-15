@@ -11,7 +11,8 @@ in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
 
 - **Live listings on the official trade site** (Instant Buyout only). Uniques are searched by name; rares and magic
   items by their base type and mods. If too few items match, the search is widened step by step (fewer mods, lower
-  rolls). The price shown is the middle of the cheapest listings, ignoring one suspiciously cheap one.
+  rolls). The search finds items at least as good as yours, so the price shown is the cheapest of them: nobody pays
+  more for yours than for that. The full range of prices listed is shown under it.
 - **[poe2scout](https://poe2scout.com)** for currency, gems, runes and other stackables, for exchange rates, and,
   when nothing is listed right now, for what the item sold for before.
 
