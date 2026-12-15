@@ -30,7 +30,8 @@ class Popup:
         for row in rows:
             self._row(*row)
         self.top.update_idletasks()
-        self.win.click_through(self.top.winfo_id())
+        self.top.attributes("-alpha", 0.96)   # a layered window stays invisible until its alpha is set
+        self.win.click_through(self.top.winfo_id())   # after alpha: Tk resets the window's style when setting it
         x, y = self.win.cursor() or (100, 100)
         w, h = self.top.winfo_reqwidth(), self.top.winfo_reqheight()
         sw, sh = self.top.winfo_screenwidth(), self.top.winfo_screenheight()
