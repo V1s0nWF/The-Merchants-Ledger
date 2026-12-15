@@ -33,8 +33,8 @@ def parse_item(text):
     if not lines or not lines[0].startswith("Item Class: "):
         return None
     item = {"cls": lines[0][12:].strip(), "rarity": "", "name": "", "base": "", "ilvl": 0, "quality": 0,
-            "sockets": 0, "req": 1, "gem_level": None, "tier": None, "stack": None, "corrupted": False,
-            "unid": False, "mirrored": False, "fractured": False, "unusable": False, "mods": []}
+            "gem_level": None, "tier": None, "stack": None, "corrupted": False, "unid": False, "mirrored": False,
+            "fractured": False, "mods": []}
     names, head, seen_ilvl, in_mods, meta, section = [], True, False, False, {}, []
     gem = "Gem" in item["cls"]
 
@@ -47,7 +47,6 @@ def parse_item(text):
 
     for line in lines[1:]:
         if line.startswith(UNUSABLE):                  # the game's warning on gear you can't equip yet
-            item["unusable"] = True
             continue
         if line.startswith("----"):
             close_section()
@@ -87,16 +86,11 @@ def parse_item(text):
         if m:
             item["quality"] = int(m.group(1))
             continue
-        if line.startswith("Sockets: "):
-            item["sockets"] = len(line[9:].split())
-            continue
         m = re.match(r"^Level: (\d+)", line)
         if m and gem:
             item["gem_level"] = int(m.group(1))
             continue
-        m = re.match(r"^(?:Requires: )?Level:? (\d+)", line)
-        if m:
-            item["req"] = int(m.group(1))
+        if re.match(r"^(Requires: )?Level:? \d+|^Sockets: ", line):   # requirements and sockets: not priced
             continue
         if (in_mods or meta or TAG.search(line)) and not HELP_TEXT.match(line):
             section.append(make_mod(line, meta))

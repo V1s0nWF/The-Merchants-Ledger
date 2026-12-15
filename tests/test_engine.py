@@ -120,7 +120,8 @@ class Engine(unittest.TestCase):
         self.assertGreater(e.exception.seconds, 8)
 
     def test_same_stat_twice_adds_up(self):
-        item = items.parse_item(RARE.replace("30% increased Movement Speed", "+20 to maximum Life") + "Fractured Item\n")
+        text = RARE.replace("30% increased Movement Speed", "+20 to maximum Life") + "Fractured Item\n"
+        item = items.parse_item(text)
         mods = trade.mod_list(item)
         self.assertEqual(mods[0]["text"], "+76 to maximum Life")
         self.assertEqual(mods[0]["stat"], ("explicit.life", 76.0))
@@ -179,6 +180,11 @@ class Engine(unittest.TestCase):
         finally:
             trade.price_item = real
         self.assertEqual((out["value"], out["source"], out["can_go_live"]), (17.0, "poe2scout", True))
+
+    def test_money_reads_naturally(self):
+        self.assertEqual([appraise.fmt(n) for n in (1.0, 2.5, 0.5, 0.35, 12.4, 155.2)],
+                         ["1", "2.5", "0.5", "0.35", "12", "155"])
+        self.assertEqual(appraise.money(1.0, {"divine": 175.0, "chaos": 6.1}), "1 ex · 0.16 c")   # 0.006 div: left out
 
     def test_not_an_item(self):
         self.assertIsNone(items.parse_item("hello"))

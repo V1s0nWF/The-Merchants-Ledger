@@ -56,7 +56,8 @@ def draw(size):
                     acc[0] += col[0]; acc[1] += col[1]; acc[2] += col[2]; acc[3] += 255
             k = n * n
             a = acc[3] // k
-            row += bytes([acc[0] // max(1, acc[3] // 255), acc[1] // max(1, acc[3] // 255), acc[2] // max(1, acc[3] // 255), a]) if a else b"\0\0\0\0"
+            n = max(1, acc[3] // 255)
+            row += bytes([acc[0] // n, acc[1] // n, acc[2] // n, a]) if a else b"\0\0\0\0"
         rows.append(bytes(row))
     return png(size, b"".join(rows))
 

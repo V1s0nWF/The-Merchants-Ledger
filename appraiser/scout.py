@@ -4,7 +4,6 @@ poe2scout invites tools to use its API and asks for a User-Agent naming the tool
 one slow download (~50 s), so it's cached for an hour and refreshed in the background.
 """
 import threading
-import time
 import urllib.error
 from urllib.parse import quote
 
@@ -56,6 +55,3 @@ class Scout:
             return []
         return [(h.get("Time", "")[:10], h.get("Price") or 0, h.get("Quantity") or 0)
                 for h in data.get("PriceHistory", []) if h.get("Price")]
-
-    def age_minutes(self):
-        return int((time.time() - self.fetched) // 60) if self.fetched else None

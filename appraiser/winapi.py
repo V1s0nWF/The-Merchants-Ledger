@@ -13,7 +13,6 @@ GAME_TITLE = "Path of Exile 2"
 WM_HOTKEY, WM_CLIPBOARDUPDATE = 0x0312, 0x031D
 MOD_NOREPEAT = 0x4000
 LAYERED, TRANSPARENT, NOACTIVATE, TOOLWINDOW = 0x80000, 0x20, 0x08000000, 0x80
-COMPOSITED = 0x02000000
 WM_OPEN_PANEL = 0x8001                              # WM_APP + 1: a second start asks the running app to show itself
 LISTENER = "PoE2 Appraiser listener"                    # the title of the hidden window that hears copies and that ask
 
@@ -28,8 +27,6 @@ class Windows:
         u, k = self.user, self.kernel
         u.GetForegroundWindow.restype = w.HWND
         u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
-        u.GetClientRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
-        u.ClientToScreen.argtypes = [w.HWND, ctypes.POINTER(w.POINT)]
         u.GetAncestor.argtypes, u.GetAncestor.restype = [w.HWND, w.UINT], w.HWND
         self.get_long = getattr(u, "GetWindowLongPtrW", u.GetWindowLongW)
         self.set_long = getattr(u, "SetWindowLongPtrW", u.SetWindowLongW)
@@ -49,7 +46,6 @@ class Windows:
         u.SetForegroundWindow.argtypes = [w.HWND]
         u.IsWindow.argtypes = [w.HWND]
         u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
-        u.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
         u.GetCursorPos.argtypes = [ctypes.POINTER(w.POINT)]
         u.SetLayeredWindowAttributes.argtypes = [w.HWND, w.DWORD, ctypes.c_ubyte, w.DWORD]
         k.GlobalLock.argtypes, k.GlobalLock.restype = [w.HANDLE], w.LPVOID
@@ -81,25 +77,8 @@ class Windows:
         self.user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         return pid.value == os.getpid()
 
-    def rect(self, hwnd):
-        """(left, top, width, height) of a window's inside, in screen pixels, or None if it's too small."""
-        rect, point = self.w.RECT(), self.w.POINT(0, 0)
-        if not self.user.GetClientRect(hwnd, ctypes.byref(rect)) or rect.right < 400 or rect.bottom < 300:
-            return None
-        self.user.ClientToScreen(hwnd, ctypes.byref(point))
-        return point.x, point.y, rect.right, rect.bottom
-
     def root(self, window_id):
         return self.user.GetAncestor(window_id, 2) or window_id
-
-    def click_through(self, window_id, on=True):
-        """On: clicks pass through to the game and focus never leaves it. Off: a normal window you can type in."""
-        hwnd = self.root(window_id)
-        style = self.get_long(hwnd, -20)
-        wanted = style | LAYERED | TOOLWINDOW
-        wanted = wanted | TRANSPARENT | NOACTIVATE if on else wanted & ~(TRANSPARENT | NOACTIVATE)
-        if wanted != style:
-            self.set_long(hwnd, -20, wanted)
 
     def catch_clicks(self, window_id):
         """Clicks land on the window (to drag it), but it still never takes focus from the game."""
@@ -108,13 +87,6 @@ class Windows:
         wanted = (style | LAYERED | TOOLWINDOW | NOACTIVATE) & ~TRANSPARENT
         if wanted != style:
             self.set_long(hwnd, -20, wanted)
-
-    def double_buffer(self, window_id):
-        """Windows paints the whole window off screen first, so rebuilding its contents doesn't flicker."""
-        hwnd = self.root(window_id)
-        style = self.get_long(hwnd, -20)
-        if not style & COMPOSITED:
-            self.set_long(hwnd, -20, style | COMPOSITED)
 
     def set_layered(self, window_id, alpha, key=None):
         """Opacity (0-1) and an optional see-through colour ('#rrggbb'), set straight through Windows: Tk's own -alpha
@@ -142,10 +114,6 @@ class Windows:
             ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(self.root(window_id), 20, ctypes.byref(ctypes.c_int(1)), 4)
         except (OSError, AttributeError):
             pass
-
-    def move(self, window_id, x, y):
-        """Put a window's top-left corner at (x, y) without resizing it, raising it or giving it focus."""
-        self.user.SetWindowPos(self.root(window_id), None, x, y, 0, 0, 0x1 | 0x4 | 0x10)  # NOSIZE, NOZORDER, NOACTIVATE
 
     def cursor(self):
         """Where the mouse is, in screen pixels, or None. Just the pointer's position, nothing of the game."""

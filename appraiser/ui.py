@@ -11,6 +11,7 @@ import tkinter as tk
 import webbrowser
 
 from . import APP_NAME, NOTICE, VERSION
+from .appraise import fmt
 
 BG, PANEL, HOVER, FG, FG2, DIM, LINE = "#0b0f15", "#101722", "#18222f", "#e8edf3", "#a9b4c2", "#6f7c8c", "#1f2833"
 GOOD, WARN, BAD = "#5fd38d", "#f2b84b", "#f2647a"
@@ -102,7 +103,8 @@ class Popup:
         def f(family, size, bold=False):
             return (family, max(7, round(size * k)), "bold" if bold else "normal")
         return k, {"name": f(HEAD, 13, True), "value": f(HEAD, 20, True), "head": f(HEAD, 8, True),
-                   "text": f(TEXT, 9), "tiny": f(TEXT, 8), "row": f(TEXT, 9), "rowb": f(HEAD, 10, True)}
+                   "text": f(TEXT, 9), "tiny": f(TEXT, 8), "row": f(TEXT, 9), "rowb": f(HEAD, 10, True),
+                   "tag": f(HEAD, 7, True)}
 
     def draw(self, item, r, status=None, spinning=True):
         c = self.c
@@ -129,10 +131,15 @@ class Popup:
         bits = [item["base"]] if item["base"] != item["name"] else []
         bits += ["item level %d" % item["ilvl"]] if item["ilvl"] else []
         bits += ["stack of %d" % item["stack"]] if item["stack"] else []
-        bits += ["corrupted"] if item["corrupted"] else []
         if bits:
             t = c.create_text(tx, y, anchor="nw", text="  ·  ".join(bits), font=F["tiny"], fill=DIM, width=inner)
             y = c.bbox(t)[3]
+        flags = (("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
+                 ("unid", "UNIDENTIFIED", WARN))
+        badges = [(label, col) for flag, label, col in flags if item.get(flag)]
+        badges += [("%d%% QUALITY" % item["quality"], FG2)] if item["quality"] else []
+        if badges:
+            y = self.badges(tx, y + 5 * k, badges, F, k)
         y += 12 * k
 
         # the price, big, with the other currencies beside it
@@ -157,7 +164,8 @@ class Popup:
             kind, text = r["verdict"]
             col = VERDICT[kind]
             title, _, detail = text.partition(": ")
-            t1 = c.create_text(pad + 12 * k, y + 8 * k, anchor="nw", text="●  " + title.upper(), font=F["head"],
+            mark = {"market": "▲", "vendor": "▼", "keep": "◆"}.get(kind, "?")
+            t1 = c.create_text(pad + 12 * k, y + 8 * k, anchor="nw", text=mark + "  " + title.upper(), font=F["head"],
                                fill=col)
             yy = c.bbox(t1)[3] + 2 * k
             if detail:
@@ -219,9 +227,9 @@ class Popup:
             b = r.get("budget")
             if b:
                 left, hits, period = b
-                when = "minute" if period == 60 else "%d s" % period if period < 60 else "%d min" % (period // 60)
+                limit = "%d s" % period if period < 60 else "%d min" % (period // 60)
                 t = c.create_text(pad, y + 2 * k, anchor="nw", font=F["tiny"], fill=WARN if left <= 2 else DIM,
-                                  text="Trade site: %d of %d searches left this %s" % (left, hits, when))
+                                  text="Trade site: %d of %d searches left (%s limit)" % (left, hits, limit))
                 y = c.bbox(t)[3]
         H = int(y + pad)
         shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
@@ -229,6 +237,18 @@ class Popup:
         c.tag_lower(shape)
         self.radius = 12 * k
         self.resize(W, H)
+
+    def badges(self, x, y, badges, F, k):
+        """Small outlined tags (CORRUPTED, 20% QUALITY...) in a row; returns the y under them."""
+        c, bottom = self.c, y
+        for label, col in badges:
+            t = c.create_text(x + 6 * k, y + 2 * k, anchor="nw", text=label, font=F["tag"], fill=col)
+            x0, y0, x1, y1 = c.bbox(t)
+            c.create_polygon(rounded(x0 - 6 * k, y0 - 2 * k, x1 + 6 * k, y1 + 2 * k, 4 * k), smooth=True,
+                             fill=blend(BG, col, 0.12), outline=blend(BG, col, 0.5))
+            c.tag_raise(t)
+            x, bottom = x1 + 12 * k, max(bottom, y1 + 2 * k)
+        return bottom
 
     def section(self, y, title, right, F, W, pad, k):
         c = self.c
@@ -249,7 +269,8 @@ class Popup:
     def row_box(self, tag, y0, y1, W, pad, k, action):
         """A row that lights up under the mouse and does something when clicked."""
         c = self.c
-        box = c.create_rectangle(pad + 4 * k, y0, W - pad - 4 * k, y1, fill=PANEL, outline="", tags=(tag,))
+        box = c.create_polygon(rounded(pad + 4 * k, y0, W - pad - 4 * k, y1, 5 * k), smooth=True, fill=PANEL,
+                               outline="", tags=(tag,))
         c.tag_lower(box)
         c.tag_bind(tag, "<Enter>", lambda e: (c.itemconfigure(box, fill=HOVER), c.configure(cursor="hand2")))
         c.tag_bind(tag, "<Leave>", lambda e: (c.itemconfigure(box, fill=PANEL), c.configure(cursor="")))
@@ -282,16 +303,18 @@ class Popup:
     def listing_row(self, n, x, link, y, F, W, pad, k, acc2):
         c = self.c
         tag = "listing%d" % n
-        if x["ex"] is None:
-            price = x["price"]
-        else:
-            price = "%.1f ex" % x["ex"] if x["ex"] < 100 else "%d ex" % x["ex"]
+        price = x["price"] if x["ex"] is None else fmt(x["ex"]) + " ex"
         p = c.create_text(pad + 12 * k, y + 3 * k, anchor="nw", text=price, font=F["rowb"], fill=FG, tags=(tag,))
         if x["ex"] is not None and not x["price"].endswith("exalted"):
             c.create_text(c.bbox(p)[2] + 8 * k, y + 4 * k, anchor="nw", text=x["price"], font=F["tiny"], fill=DIM,
                           tags=(tag,))
-        c.create_text(W - pad - 12 * k, y + 4 * k, anchor="ne", tags=(tag,), font=F["tiny"], fill=DIM,
-                      text=x["seller"][:18] + ("   " + x["when"] if x["when"] else ""))
+        right = W - pad - 12 * k
+        if x["when"]:                                  # listed in the last hour: likely still there
+            fresh = x["when"] == "now" or x["when"].endswith("m")
+            a = c.create_text(right, y + 4 * k, anchor="ne", text=x["when"], font=F["tiny"], tags=(tag,),
+                              fill=GOOD if fresh else DIM)
+            right = c.bbox(a)[0] - 10 * k
+        c.create_text(right, y + 4 * k, anchor="ne", tags=(tag,), font=F["tiny"], fill=DIM, text=x["seller"][:18])
         y1 = c.bbox(p)[3] + 4 * k
         if link:
             self.row_box(tag, y, y1, W, pad, k, lambda: webbrowser.open(link))
@@ -509,6 +532,8 @@ class Settings:
                             highlightbackground=LINE)
             chip.pack(side="left", padx=(0, 6))
             chips.append((value, chip))
+            chip.bind("<Enter>", lambda e, ch=chip: ch.configure(highlightbackground=acc))
+            chip.bind("<Leave>", lambda e, ch=chip: ch.configure(highlightbackground=LINE))
 
             def pick(e, v=value):
                 apply(v)

@@ -24,7 +24,8 @@ NAME = APP_NAME
 EXTRA = ["email", "html", "http", "json", "urllib", "xml", "tkinter", "ctypes", "concurrent", "encodings", "asyncio",
          "sqlite3", "zipfile", "tarfile", "csv", "decimal", "fractions", "random", "secrets", "hmac", "base64",
          "statistics", "difflib", "heapq", "bisect", "textwrap", "calendar", "uuid", "winreg", "lzma", "gzip", "bz2",
-         "zlib", "ssl", "socket", "selectors", "dataclasses", "enum", "typing", "logging", "pprint", "tomllib", "ipaddress",
+         "zlib", "ssl", "socket", "selectors", "dataclasses", "enum", "typing", "logging", "pprint", "tomllib",
+         "ipaddress",
          "webbrowser", "mimetypes", "shutil", "tempfile", "glob", "fnmatch", "unicodedata", "platform", "copy"]
 
 
@@ -33,7 +34,8 @@ def stdlib_used():
     finder = modulefinder.ModuleFinder(path=[str(ROOT)] + sys.path)
     finder.run_script(str(ROOT / "poe2_appraiser.py"))
     mods = set(finder.modules) | set(EXTRA)
-    return sorted(m for m in mods if not m.startswith(("appraiser", "poe2_appraiser", "__main__", "tests", "tools", "launcher")))
+    own = ("appraiser", "poe2_appraiser", "__main__", "tests", "tools", "launcher")
+    return sorted(m for m in mods if not m.startswith(own))
 
 
 def main():
@@ -50,7 +52,8 @@ def main():
     cmd = [str(VENV / "Scripts" / "python.exe"), "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed",
            "--name", NAME, "--icon", str(ROOT / "assets" / "appraiser.ico"), "--distpath", str(out),
            "--workpath", str(BUILD / "work"), "--specpath", str(BUILD), "--exclude-module", "appraiser",
-           "--exclude-module", "poe2_appraiser", "--collect-submodules", "encodings", *hidden, str(ROOT / "launcher.py")]
+           "--exclude-module", "poe2_appraiser", "--collect-submodules", "encodings", *hidden,
+           str(ROOT / "launcher.py")]
     subprocess.run(cmd, check=True)
     app_dir = out / NAME / "app"
     shutil.rmtree(app_dir, ignore_errors=True)
@@ -61,7 +64,8 @@ def main():
     for d in ["appraiser", "assets"]:
         shutil.copytree(ROOT / d, app_dir / d, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     from publish_update import drives_the_game
-    bad = {str(f.relative_to(app_dir)): apis for f in app_dir.rglob("*") if f.is_file() and (apis := drives_the_game(f))}
+    bad = {str(f.relative_to(app_dir)): apis for f in app_dir.rglob("*")
+           if f.is_file() and (apis := drives_the_game(f))}
     if bad:
         raise SystemExit(f"Not built: these files could press keys or move the mouse in the game: {bad}")
     zip_path = out / f"{NAME.replace(' ', '')}-{VERSION}-windows.zip"

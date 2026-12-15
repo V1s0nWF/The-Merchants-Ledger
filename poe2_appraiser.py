@@ -46,8 +46,7 @@ class App:
     def set_league(self, league):
         self.league = league
         self.set_setting("league", league)
-        self.cache.clear()
-        threading.Thread(target=self.scout.refresh, args=(league, True), daemon=True).start()
+        threading.Thread(target=self.scout.refresh, args=(league,), daemon=True).start()   # its own hourly cache
 
     def set_setting(self, key, value):
         self.settings[key] = value

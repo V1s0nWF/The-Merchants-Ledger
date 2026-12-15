@@ -7,7 +7,6 @@ under those numbers with one request to spare, and a 429 makes it wait as long a
 import calendar
 import json
 import re
-import statistics
 import threading
 import time
 import urllib.error

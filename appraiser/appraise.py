@@ -5,26 +5,22 @@ from . import store, trade
 
 
 def money(ex, rates):
-    """'17 ex · 0.1 div · 2.5 c' for a value in Exalted Orbs."""
+    """'17 ex · 0.1 div · 2.5 c' for a value in Exalted Orbs (a currency it rounds to nothing in is left out)."""
     if ex is None:
         return ""
     parts = ["%s ex" % fmt(ex)]
-    div, chaos = rates.get("divine"), rates.get("chaos")
-    if div:
-        parts.append("%s div" % fmt(ex / div))
-    if chaos:
-        parts.append("%s c" % fmt(ex / chaos))
+    for rid, short in (("divine", "div"), ("chaos", "c")):
+        if rates.get(rid) and ex / rates[rid] >= 0.01:
+            parts.append("%s %s" % (fmt(ex / rates[rid]), short))
     return " · ".join(parts)
 
 
 def fmt(n):
-    if n >= 100:
-        return "%d" % round(n)
+    """12, 2.5, 1, 0.35: as many digits as the size of the number deserves, no trailing zeros."""
     if n >= 10:
-        return "%.0f" % n
-    if n >= 1:
-        return "%.1f" % n
-    return "%.2f" % n
+        return "%d" % round(n)
+    text = "%.1f" % n if n >= 1 else "%.2f" % n
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def verdict(item, value, threshold, listed=False):

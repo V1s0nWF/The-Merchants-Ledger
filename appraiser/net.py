@@ -1,7 +1,6 @@
 """Small HTTP helpers: JSON downloads with a disk cache and per-host rate limits."""
 import json
 import math
-import os
 import threading
 import time
 import urllib.error
@@ -77,12 +76,9 @@ def get_json(url, headers=None, timeout=25):
     return json.loads(get_bytes(url, headers, timeout).decode("utf-8", "replace"), strict=False)
 
 
-def cached_json(url, name, max_age, headers=None, version=None, timeout=60):
-    """Return (data, fetched_at). Uses the cache while fresh; falls back to a stale copy if the download fails.
-    version, when given, says which version of the data the source has now (a small request): a stale copy of that
-    same version is kept and counted as fresh again instead of downloading it all again."""
+def cached_json(url, name, max_age, headers=None, timeout=60):
+    """Return (data, fetched_at). Uses the cache while fresh; falls back to a stale copy if the download fails."""
     path = store.CACHE / name
-    mark = path.with_name(name + ".version")
     try:
         age = time.time() - path.stat().st_mtime
     except OSError:
@@ -92,20 +88,6 @@ def cached_json(url, name, max_age, headers=None, version=None, timeout=60):
             return json.loads(path.read_text("utf-8"), strict=False), path.stat().st_mtime
         except ValueError:
             pass
-    current = None
-    if version:
-        try:
-            current = version()
-        except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
-            current = None  # can't tell: download as usual
-    if age is not None and current:
-        try:
-            if mark.read_text("utf-8") == current:
-                data = json.loads(path.read_text("utf-8"), strict=False)
-                os.utime(path)  # unchanged at the source: fresh for another max_age
-                return data, time.time()
-        except (OSError, ValueError):
-            pass
     try:
         raw = get_bytes(url, headers, timeout=timeout)
         data = json.loads(raw.decode("utf-8", "replace"), strict=False)
@@ -113,8 +95,6 @@ def cached_json(url, name, max_age, headers=None, version=None, timeout=60):
         tmp = path.with_name(name + ".tmp")
         tmp.write_bytes(raw)
         tmp.replace(path)
-        if current:
-            mark.write_text(current, "utf-8")
         return data, time.time()
     except (OSError, ValueError, urllib.error.URLError) as e:
         if age is not None:
