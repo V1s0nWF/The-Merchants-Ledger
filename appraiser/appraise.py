@@ -1,7 +1,7 @@
 """Turn a copied item into a price and a verdict: keep it, sell it on the market, or vendor it."""
 from urllib.parse import quote
 
-from . import trade
+from . import store, trade
 
 
 def money(ex, rates):
@@ -33,18 +33,19 @@ def verdict(item, value, threshold, listed=False):
         return "keep", "Keep it: currency. Trade it on the Currency Exchange if you don't need it."
     if value is None:
         return "unknown", "No price found: vendor it unless you want to use it."
-    worth = ("similar or better ones start at %s ex" if listed else "worth about %s ex") % fmt(value)
+    worth = ("similar ones start at %s ex" if listed else "worth about %s ex") % fmt(value)
     if value >= threshold:
         return "market", "Sell it: %s." % worth
     return "vendor", "Vendor it: %s (under %s ex)." % (worth, fmt(threshold))
 
 
-def appraise(item, league, scout, settings, chosen=None, use_trade=True):
-    """Everything the price pop-up shows for one item. chosen: the mod indexes the player ticked (None = automatic)."""
+def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=False):
+    """Everything the price pop-up shows for one item. chosen: the mod indexes the player ticked (None = automatic).
+    live: the player asked for live listings (a unique otherwise takes poe2scout's price and costs no search)."""
     rates = scout.rates()
     threshold = float(settings.get("sell_threshold_ex", 3))
     out = {"item": item, "league": league, "value": None, "lines": [], "link": None, "source": None, "error": None,
-           "mods": [], "chosen": set(), "rows": [], "total": None}
+           "mods": [], "chosen": set(), "rows": [], "total": None, "can_go_live": False}
     entry = scout.find(item)
     stack = item["stack"] or 1
     if item["stack"] is not None:                             # currency and the like: the Currency Exchange
@@ -54,6 +55,15 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True):
         out["value"], out["source"] = entry["CurrentPrice"] * stack, "poe2scout"
         if stack > 1:
             out["lines"].append("%s each × %d" % (money(entry["CurrentPrice"], rates), stack))
+    elif (item["rarity"] == "Unique" and entry and entry.get("CurrentPrice") and chosen is None and not live
+          and use_trade):
+        out["value"], out["source"], out["can_go_live"] = entry["CurrentPrice"], "poe2scout", True
+        out["lines"].append("Typical price of any roll. Tick a mod, or check live listings, to price your rolls.")
+        try:
+            trade.CATALOG.load()
+            out["mods"] = trade.mod_list(item)
+        except (OSError, ValueError) as e:            # no trade lists: the price still stands
+            store.log_error(f"trade lists unavailable: {e}")
     elif use_trade and item["stack"] is None:
         ratio = float(settings.get("roll_percent", 80)) / 100
         found, err = trade.guarded(trade.price_item, item, league, rates, chosen, ratio)
@@ -79,6 +89,7 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True):
                                  "None listed now. Last known price on %s (poe2scout)") % when)
         elif entry.get("CurrentPrice"):
             out["value"], out["source"] = entry["CurrentPrice"] * stack, "poe2scout"
+    out["budget"] = trade.LIMITER.budget()
     out["money"] = money(out["value"], rates)
     out["verdict"] = verdict(item, out["value"], threshold, out["source"] == "trade")
     if out["value"] is None and out["total"] == 0 and len(out["chosen"]) > 1:

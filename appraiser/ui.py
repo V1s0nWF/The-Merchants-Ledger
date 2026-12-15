@@ -65,7 +65,7 @@ class Popup:
         self.pos = (0, 0)
         self.hide_at = 0.0
         self.r = self.item = None
-        self.on_toggle = None
+        self.on_toggle = self.on_live = None
         self.spin = None
         self.animating = False
         self._tick()
@@ -82,8 +82,8 @@ class Popup:
             self.draw(self.r["item"], self.r, text)
             self.hide_at = time.monotonic() + 30
 
-    def show_result(self, r, on_toggle):
-        self.r, self.item, self.on_toggle = dict(r), r["item"], on_toggle
+    def show_result(self, r, on_toggle, on_live=None):
+        self.r, self.item, self.on_toggle, self.on_live = dict(r), r["item"], on_toggle, on_live
         self.draw(r["item"], self.r)
         self.appear()
 
@@ -176,7 +176,8 @@ class Popup:
 
         # mods: tick to search again
         if r and r["mods"]:
-            y = self.section(y + 8 * k, "Mods searched", "click to tick or untick", F, W, pad, k)
+            y = self.section(y + 8 * k, "Mods searched" if r["source"] == "trade" else "Mods",
+                             "click to tick or untick", F, W, pad, k)
             top = y
             y += 4 * k
             for i, m in enumerate(r["mods"]):
@@ -204,11 +205,24 @@ class Popup:
                 self.hover(go, acc, acc2)
                 c.tag_bind("go", "<Button-1>", lambda e: webbrowser.open(r["link"]))
                 y = c.bbox(go)[3] + 4 * k
+            elif r.get("can_go_live") and self.on_live:
+                live = c.create_text(pad, y, anchor="nw", text="CHECK LIVE LISTINGS  ↻", font=F["head"], fill=acc,
+                                     tags=("live",))
+                self.hover(live, acc, acc2)
+                c.tag_bind("live", "<Button-1>", lambda e: (self.busy("Checking live listings..."), self.on_live()))
+                y = c.bbox(live)[3] + 4 * k
             source = {"trade": "live listings", "poe2scout": "poe2scout", "history": "poe2scout history"}.get(
                 r["source"])
             t = c.create_text(pad, y, anchor="nw", text=r["league"] + ("  ·  " + source if source else ""),
-                              font=F["tiny"], fill=DIM, width=inner)
+                              font=F["tiny"], fill=DIM)
             y = c.bbox(t)[3]
+            b = r.get("budget")
+            if b:
+                left, hits, period = b
+                when = "minute" if period == 60 else "%d s" % period if period < 60 else "%d min" % (period // 60)
+                t = c.create_text(pad, y + 2 * k, anchor="nw", font=F["tiny"], fill=WARN if left <= 2 else DIM,
+                                  text="Trade site: %d of %d searches left this %s" % (left, hits, when))
+                y = c.bbox(t)[3]
         H = int(y + pad)
         shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
                                  tags=("shape",))
@@ -441,7 +455,7 @@ class Settings:
             ("Worth selling from", "Below this the verdict says vendor it.",
              [(v, "%g ex" % v) for v in (1, 3, 5, 10, 25, 50)], float(s.get("sell_threshold_ex", 3)),
              lambda v: self.app.set_setting("sell_threshold_ex", v)),
-            ("Match rolls", "How close a listing's mod rolls must be to yours.",
+            ("Match rolls", "How close a listing's mod rolls must be to yours (80% = 80-120% of each roll).",
              [(v, "%d%%" % v) for v in (60, 70, 80, 90, 100)], int(s.get("roll_percent", 80)),
              lambda v: self.app.set_setting("roll_percent", v)),
         ], acc)

@@ -45,6 +45,7 @@ class Limiter:
         self.rules = {k: list(v) for k, v in DEFAULT_RULES.items()}
         self.sent = {k: deque() for k in DEFAULT_RULES}
         self.hold_until = {k: 0.0 for k in DEFAULT_RULES}
+        self.state = {}               # policy -> (when, [(hits, period, used)]) from the site's last answer
         self.lock = threading.Lock()
 
     def wait_turn(self, policy, max_wait=15):   # a short wait beats a failed check
@@ -75,6 +76,8 @@ class Limiter:
         self.rules[policy] = [(h, p) for h, p, _ in rules if p <= 3600]
         if not state:
             return
+        used_now = [tuple(int(n) for n in r.split(":")) for r in state.split(",")]
+        self.state[policy] = (time.monotonic(), [(h, p, u[0]) for (h, p, _), u in zip(rules, used_now)])
         hold = 0
         for (hits, period, _), (used, _, locked) in zip(rules, (tuple(int(n) for n in r.split(":"))
                                                                for r in state.split(","))):
@@ -85,6 +88,22 @@ class Limiter:
                 hold = max(hold, period)
         if hold:
             self.hold_until[policy] = max(self.hold_until[policy], time.monotonic() + hold)
+
+    def budget(self, policy="search"):
+        """(searches left before the limit, the limit, its period in seconds) for the tightest rule right now, from
+        the site's last count plus our own requests since; None before the first answer."""
+        if policy not in self.state:
+            return None
+        when, rules = self.state[policy]
+        now, best = time.monotonic(), None
+        for hits, period, used in rules:
+            if now - when >= period:
+                used = 0
+            used += sum(1 for t in self.sent[policy] if t > when and now - t < period)
+            left = max(0, hits - used)
+            if best is None or left < best[0]:
+                best = (left, hits, period)
+        return best
 
     def penalise(self, policy, seconds):
         self.hold_until[policy] = max(self.hold_until[policy], time.monotonic() + seconds)
@@ -201,7 +220,9 @@ def build_query(item, base, stats=None, count=None, ratio=0.8):
         for sid, value in stats:
             f = {"id": sid}
             if value is not None:
-                f["value"] = {"min": round(value * ratio, 1)} if value > 0 else {"max": round(value * ratio, 1)}
+                # a band around your roll (80% -> 80-120%), so the listings are items like yours, not better ones
+                near, far = round(value * ratio, 1), round(value * (2 - ratio), 1)
+                f["value"] = {"min": near, "max": far} if value > 0 else {"min": far, "max": near}
             flt.append(f)
         group = {"type": "count", "value": {"min": count}, "filters": flt} if count else {"type": "and",
                                                                                           "filters": flt}
@@ -209,15 +230,32 @@ def build_query(item, base, stats=None, count=None, ratio=0.8):
     return {"query": q, "sort": {"price": "asc"}}
 
 
+CACHE_FOR = 900               # an identical search within 15 minutes reuses its answer: searches are the scarce part
+_cache = {}
+
+
+def cached(key, make):
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_FOR:
+        return hit[1]
+    value = make()
+    _cache[key] = (time.monotonic(), value)
+    for k in [k for k, (t, _) in _cache.items() if time.monotonic() - t > CACHE_FOR]:
+        del _cache[k]
+    return value
+
+
 def search(league, body):
-    return call("search", f"{SITE}/api/trade2/search/poe2/{quote(league)}", body)
+    return cached(("search", league, json.dumps(body, sort_keys=True)),
+                  lambda: call("search", f"{SITE}/api/trade2/search/poe2/{quote(league)}", body))
 
 
 def fetch(result):
     ids = result.get("result", [])[:10]
     if not ids:
         return []
-    data = call("fetch", f"{SITE}/api/trade2/fetch/{','.join(ids)}?query={result['id']}")
+    data = cached(("fetch", result["id"]),
+                  lambda: call("fetch", f"{SITE}/api/trade2/fetch/{','.join(ids)}?query={result['id']}"))
     return [r for r in data.get("result", []) if r]
 
 
@@ -248,9 +286,9 @@ def listing_rows(listings, rates):
 
 
 def estimate(prices):
-    """What the item can sell for: the cheapest listing found. The search only finds items at least as good as yours
-    (each mod at least a share of your roll), and Instant Buyout prices are real (anyone can pay them now), so nobody
-    pays more for yours than for the cheapest of those. Pricier listings are better items or wishful asking prices."""
+    """What the item can sell for: the cheapest listing found. The search finds items like yours (each mod within a
+    band around your roll), and Instant Buyout prices are real (anyone can pay them now), so nobody pays more for
+    yours than for the cheapest of those. Pricier listings are wishful asking prices."""
     return min(prices) if prices else None
 
 
@@ -287,23 +325,27 @@ def default_choice(item, mods):
     return {i for i, m in enumerate(mods) if m["stat"] and m["kind"] not in BUILT_IN}
 
 
+def band(ratio):
+    return "%d-%d%%" % (round(ratio * 100), round((2 - ratio) * 100)) if ratio < 1 else "100%"
+
+
 def price_item(item, league, rates, chosen=None, ratio=0.8):
-    """Search the trade site for an item. chosen = the mod indexes the player ticked; None = automatic, where a rare
-    widens step by step (fewer mods, lower rolls) until a few matches turn up. Returns a dict, or None if there is
-    nothing to search on."""
+    """Search the trade site for an item. chosen = the mod indexes the player ticked (all must match); None =
+    automatic: a rare with 3+ mods searches for any n-1 of its n mods (one search finds most), and only if nothing
+    at all turns up, any n-2 with rolls 10% lower. Returns a dict, or None if there is nothing to search on."""
     CATALOG.load()
     base = CATALOG.known(CATALOG.base_of(item))
     mods = mod_list(item)
     auto = chosen is None
     chosen = default_choice(item, mods) if auto else {i for i in chosen if i < len(mods) and mods[i]["stat"]}
     stats = [mods[i]["stat"] for i in sorted(chosen)]
-    pct = round(ratio * 100)
-    steps = [(stats, None, ratio, "%d mod%s, rolls at least %d%%" % (len(stats), "" if len(stats) == 1 else "s", pct))
-             ] if stats else []
-    if auto and len(stats) >= 3:
-        for drop, r in ((1, ratio - 0.1), (2, ratio - 0.2)):
-            steps.append((stats, len(stats) - drop, r, "any %d of %d mods, rolls at least %d%%"
-                          % (len(stats) - drop, len(stats), round(r * 100))))
+    n = len(stats)
+    if auto and n >= 3:
+        steps = [(stats, n - drop, r, "any %d of %d mods, rolls %s of yours" % (n - drop, n, band(r)))
+                 for drop, r in ((1, ratio), (2, ratio - 0.1))]
+    else:
+        steps = [(stats, None, ratio, "%d mod%s, rolls %s of yours" % (n, "" if n == 1 else "s", band(ratio)))
+                 ] if stats else []
     if not steps and not base and item["rarity"] != "Unique":
         return None                                   # nothing to search on
     if not steps:
@@ -312,7 +354,7 @@ def price_item(item, league, rates, chosen=None, ratio=0.8):
     for flt, count, r, what in steps:
         result = search(league, build_query(item, base, flt, count, r))
         used = what
-        if result.get("total", 0) >= 3:
+        if result.get("total"):              # any listing will do: each costs a search from the shared limit
             break
     rows = listing_rows(fetch(result) if result.get("total") else [], rates)
     return {"total": result.get("total", 0), "rows": rows, "prices": [x["ex"] for x in rows if x["ex"] is not None],

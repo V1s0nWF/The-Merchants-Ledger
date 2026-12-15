@@ -9,12 +9,15 @@ in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
 
 ## Where prices come from
 
-- **Live listings on the official trade site** (Instant Buyout only). Uniques are searched by name; rares and magic
-  items by their base type and mods. If too few items match, the search is widened step by step (fewer mods, lower
-  rolls). The search finds items at least as good as yours, so the price shown is the cheapest of them: nobody pays
-  more for yours than for that. The full range of prices listed is shown under it.
-- **[poe2scout](https://poe2scout.com)** for currency, gems, runes and other stackables, for exchange rates, and,
-  when nothing is listed right now, for what the item sold for before.
+- **Live listings on the official trade site** (Instant Buyout only) for rares and magic items: their base type and
+  mods, each within a band around your roll (80-120% by default). One search covers most items (any n-1 of n mods);
+  only when nothing turns up does it widen once. The price is the cheapest similar listing: nobody pays more for
+  yours than for that. The range listed is shown under it.
+- The trade site allows only a few searches a minute for your whole connection (your browser included), so searches
+  are saved: identical ones are reused for 15 minutes, uniques use poe2scout's price unless you press **Check live
+  listings** or tick a mod, and the pop-up shows how many searches are left.
+- **[poe2scout](https://poe2scout.com)** for currency, gems, runes and other stackables, uniques, exchange rates,
+  and, when nothing is listed right now, for what the item sold for before.
 
 In the pop-up:
 

@@ -15,7 +15,7 @@ from appraiser.scout import Scout
 from appraiser.tray import Tray
 from appraiser.updater import Updater
 
-CACHE_FOR = 300            # the same item copied again within 5 minutes reuses its answer
+CACHE_FOR = 900            # the same item copied again within 15 minutes reuses its answer
 HOTKEYS = {"settings": (0x0002, 0x20)}    # Ctrl+Space, only while the game (or our own window) is in front
 
 
@@ -67,12 +67,17 @@ class App:
         self.queue_job(text, item, None)
         self.ui.put(("checking", item))
 
-    def queue_job(self, text, item, chosen):
+    def queue_job(self, text, item, chosen, live=False):
         try:
             self.jobs.get_nowait()       # a newer request replaces one still waiting
         except queue.Empty:
             pass
-        self.jobs.put((text, item, chosen))
+        self.jobs.put((text, item, chosen, live))
+
+    def go_live(self):
+        """'Check live listings' on a unique priced by poe2scout."""
+        if self.current:
+            self.queue_job(*self.current, None, True)
 
     def recheck(self, chosen):
         """A mod was ticked or unticked in the pop-up: search again with the new choice (after a short pause, so a
@@ -88,19 +93,19 @@ class App:
     def worker(self):
         while not self._stop.is_set():
             try:
-                text, item, chosen = self.jobs.get(timeout=1)
+                text, item, chosen, live = self.jobs.get(timeout=1)
             except queue.Empty:
                 continue
             try:
-                key = (text, None if chosen is None else frozenset(chosen), self.league,
+                key = (text, None if chosen is None else frozenset(chosen), live, self.league,
                        self.settings.get("roll_percent", 80))
                 hit = self.cache.get(key)
                 if hit and time.monotonic() - hit[0] < CACHE_FOR:
-                    result = hit[1]
+                    result = dict(hit[1], budget=trade.LIMITER.budget())   # the count moves on; the price doesn't
                 else:
                     if not self.scout.items:
                         self.scout.refresh(self.league or "Standard")
-                    result = appraise.appraise(item, self.league, self.scout, self.settings, chosen)
+                    result = appraise.appraise(item, self.league, self.scout, self.settings, chosen, live=live)
                     self.cache[key] = (time.monotonic(), result)
                 self.last_link = result["link"] or self.last_link
                 self.ui.put(("result", result))
@@ -161,7 +166,7 @@ class App:
                     elif what == "failed":
                         popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
                     elif what == "result":
-                        popup.show_result(data, self.recheck)
+                        popup.show_result(data, self.recheck, self.go_live)
                     elif what == "settings":
                         settings.toggle(data if win.is_game(data) else None)
             except queue.Empty:

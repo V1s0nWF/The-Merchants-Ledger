@@ -61,8 +61,8 @@ class Engine(unittest.TestCase):
         self.assertEqual(found[0], ("explicit.life", 56.0))
         self.assertEqual(found[3], ("explicit.attr", -12.0))       # reduced counts as negative increased
         q = trade.build_query(item, item["base"], found, None, 0.8)["query"]
-        self.assertEqual(q["stats"][0]["filters"][0]["value"], {"min": 44.8})
-        self.assertEqual(q["stats"][0]["filters"][3]["value"], {"max": -9.6})
+        self.assertEqual(q["stats"][0]["filters"][0]["value"], {"min": 44.8, "max": 67.2})   # 80-120% of 56
+        self.assertEqual(q["stats"][0]["filters"][3]["value"], {"min": -14.4, "max": -9.6})
 
     def test_local_mod_preferred_on_armour(self):
         mod = {"text": "+40 to Evasion Rating", "kind": "explicit", "tier": None}
@@ -132,6 +132,53 @@ class Engine(unittest.TestCase):
                 {"stat": None, "kind": "explicit"}, {"stat": ("c", 1), "kind": "fractured"}]
         self.assertEqual(trade.default_choice({"rarity": "Rare"}, mods), {1, 3})
         self.assertEqual(trade.default_choice({"rarity": "Unique"}, mods), set())
+
+    def test_one_search_for_most_rares_and_cache(self):
+        item = items.parse_item(RARE)
+        trade.CATALOG.bases = ["Leatherbound Boots"]
+        sent = []
+
+        def fake_call(policy, url, body=None):
+            sent.append((policy, body))
+            if policy == "search":
+                return {"id": "q1", "total": 2, "result": ["a", "b"]}
+            return {"result": [{"listing": {"price": {"amount": 4, "currency": "exalted"}}}]}
+        real, trade.call = trade.call, fake_call
+        trade._cache.clear()
+        try:
+            r = trade.price_item(item, "L", {"exalted": 1.0})
+            self.assertEqual([p for p, _ in sent], ["search", "fetch"])            # one search, not three
+            group = sent[0][1]["query"]["stats"][0]
+            self.assertEqual((group["type"], group["value"]), ("count", {"min": 3}))  # any 3 of its 4 mods
+            self.assertEqual(r["prices"], [4.0])
+            trade.price_item(item, "L", {"exalted": 1.0})
+            self.assertEqual(len(sent), 2)                                          # the same search: from cache
+        finally:
+            trade.call = real
+            trade._cache.clear()
+            trade.CATALOG.bases = []
+
+    def test_budget(self):
+        lim = trade.Limiter()
+        self.assertIsNone(lim.budget())
+        lim.learn("search", {"X-Rate-Limit-Ip": "5:10:60,15:60:300", "X-Rate-Limit-Ip-State": "1:10:0,12:60:0"})
+        self.assertEqual(lim.budget(), (3, 15, 60))                   # the minute rule is the tight one
+
+    def test_unique_uses_poe2scout_without_a_search(self):
+        item = items.parse_item(UNIQUE)
+
+        class FakeScout:
+            def rates(self):
+                return {"exalted": 1.0}
+
+            def find(self, it):
+                return {"ItemId": 1, "CurrentPrice": 17.0}
+        real, trade.price_item = trade.price_item, lambda *a: self.fail("searched the trade site")
+        try:
+            out = appraise.appraise(item, "L", FakeScout(), {})
+        finally:
+            trade.price_item = real
+        self.assertEqual((out["value"], out["source"], out["can_go_live"]), (17.0, "poe2scout", True))
 
     def test_not_an_item(self):
         self.assertIsNone(items.parse_item("hello"))
