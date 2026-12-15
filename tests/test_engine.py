@@ -186,6 +186,19 @@ class Engine(unittest.TestCase):
                          ["1", "2.5", "0.5", "0.35", "12", "155"])
         self.assertEqual(appraise.money(1.0, {"divine": 175.0, "chaos": 6.1}), "1 ex · 0.16 c")   # 0.006 div: left out
 
+    def test_site_errors_say_what_happened(self):
+        real = trade._send
+        try:
+            trade._send = lambda *a: (400, {}, b'{"error":{"code":2,"message":"Unknown item base type"}}')
+            _, err = trade.guarded(trade.call, "data", trade.SITE + "/api/trade2/data/leagues")
+            self.assertEqual(err, "Trade site: Unknown item base type")
+            trade._send = lambda *a: (429, {"Retry-After": "30"}, b"")
+            _, err = trade.guarded(trade.call, "data", trade.SITE + "/api/trade2/data/leagues")
+            self.assertIn("try again in 31 s", err)
+        finally:
+            trade._send = real
+            trade.LIMITER.hold_until["data"] = 0.0
+
     def test_not_an_item(self):
         self.assertIsNone(items.parse_item("hello"))
 

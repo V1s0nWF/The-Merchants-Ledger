@@ -68,8 +68,7 @@ class Popup:
         self.r = self.item = None
         self.on_toggle = self.on_live = None
         self.spin = None
-        self.animating = False
-        self._tick()
+        self.animating = self.ticking = False
 
     # ------------------------------------------------------------------ what it shows
     def show_checking(self, item, text="Checking prices...", failed=False):
@@ -353,6 +352,9 @@ class Popup:
             self.glide = (time.perf_counter(), H, H, y + 10, y, W, FADE_IN * 1.4)   # a short slide up
         self.visible = True
         self.fade_to(float(self.settings.get("opacity", 96)) / 100)
+        if not self.ticking:
+            self.ticking = True
+            self.top.after(120, self._tick)
 
     def hide(self):
         self.visible = False
@@ -407,14 +409,16 @@ class Popup:
             self.animating = False
 
     def _tick(self):
-        """Hide when the time is up, unless the mouse is on the pop-up."""
-        if self.visible and self.mapped:
-            pos = self.win.cursor()
-            (x0, y0), (w, h) = self.pos, self.size
-            if pos and x0 <= pos[0] < x0 + w and y0 <= pos[1] < y0 + h:
-                self.hide_at = max(self.hide_at, time.monotonic() + GRACE)
-            elif time.monotonic() > self.hide_at:
-                self.hide()
+        """Hide when the time is up, unless the mouse is on the pop-up. Runs only while it's showing."""
+        if not (self.visible and self.mapped):
+            self.ticking = False
+            return
+        pos = self.win.cursor()
+        (x0, y0), (w, h) = self.pos, self.size
+        if pos and x0 <= pos[0] < x0 + w and y0 <= pos[1] < y0 + h:
+            self.hide_at = max(self.hide_at, time.monotonic() + GRACE)
+        elif time.monotonic() > self.hide_at:
+            self.hide()
         self.top.after(120, self._tick)
 
 

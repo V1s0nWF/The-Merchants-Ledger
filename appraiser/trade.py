@@ -5,14 +5,14 @@ requests are allowed (X-Rate-Limit-Ip, e.g. "5:10:60" = 5 searches per 10 s, els
 under those numbers with one request to spare, and a 429 makes it wait as long as Retry-After says.
 """
 import calendar
+import http.client
 import json
 import re
 import threading
 import time
 import urllib.error
-import urllib.request
 from collections import deque
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from . import net, store
 
@@ -111,23 +111,50 @@ class Limiter:
 LIMITER = Limiter()
 
 
+_conn, _conn_lock = None, threading.Lock()
+
+
+def _send(method, path, data, timeout):
+    """One request over a kept-open connection (a new TLS handshake costs ~50 ms a request). A connection the site
+    closed while idle is reopened once; nothing reached the site on it, so nothing is counted twice."""
+    global _conn
+    headers = {"User-Agent": net.UA, "Accept": "application/json", "Content-Type": "application/json"}
+    with _conn_lock:
+        for attempt in (1, 2):
+            if _conn is None:
+                _conn = http.client.HTTPSConnection(urlparse(SITE).hostname, timeout=timeout)
+            try:
+                _conn.request(method, path, body=data, headers=headers)
+                r = _conn.getresponse()
+                return r.status, r.headers, r.read()
+            except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError):
+                _conn.close()
+                _conn = None
+                if attempt == 2:
+                    raise
+            except (OSError, http.client.HTTPException):
+                _conn.close()
+                _conn = None
+                raise
+
+
 def call(policy, url, body=None, timeout=20):
     """GET (or POST JSON) on the trade site within its limits. Returns the decoded JSON answer."""
     LIMITER.wait_turn(policy)
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": net.UA, "Accept": "application/json",
-                                                          "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            LIMITER.learn(policy, r.headers)
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        e.close()
-        if e.code == 429:
-            wait = float(e.headers.get("Retry-After") or 60)
-            LIMITER.penalise(policy, wait)
-            raise Busy(wait) from e
-        raise
+    status, headers, raw = _send("POST" if data else "GET", url[len(SITE):], data, timeout)
+    LIMITER.learn(policy, headers)
+    if status == 429:
+        wait = float(headers.get("Retry-After") or 60)
+        LIMITER.penalise(policy, wait)
+        raise Busy(wait)
+    if status >= 400:                                 # e.g. 400 "Unknown item base type": say what the site said
+        try:
+            reason = json.loads(raw)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            reason = "HTTP %d" % status
+        raise OSError("trade site: %s" % reason)
+    return json.loads(raw)
 
 
 # ------------------------------------------------------------------ the site's own lists (cached)
@@ -368,4 +395,7 @@ def guarded(fn, *args):
         return None, str(e)
     except (OSError, ValueError, urllib.error.URLError) as e:
         store.log_error(f"trade search failed: {e}")
-        return None, "Trade site didn't answer: %s" % e
+        text = str(e)
+        if text.startswith("trade site:"):           # the site said what was wrong: show that
+            return None, "T" + text[1:]
+        return None, "Trade site didn't answer: " + text

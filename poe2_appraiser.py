@@ -43,6 +43,12 @@ class App:
             self.league = trade.CATALOG.default_league()
         self.scout.refresh(self.league)
 
+    def keep_fresh(self):
+        """Load the data, then fresh poe2scout prices every hour for as long as the app runs."""
+        self.load_data()
+        while not self._stop.wait(3600):
+            self.scout.refresh(self.league)
+
     def set_league(self, league):
         self.league = league
         self.set_setting("league", league)
@@ -102,7 +108,8 @@ class App:
                 if hit and time.monotonic() - hit[0] < CACHE_FOR:
                     result = dict(hit[1], budget=trade.LIMITER.budget())   # the count moves on; the price doesn't
                 else:
-                    if not self.scout.items:
+                    if not self.scout.items:  # the very first start: nothing saved yet, so wait for it once
+                        self.ui.put(("checking", (item, "Loading market prices: first start only, about a minute...")))
                         self.scout.refresh(self.league or "Standard")
                     result = appraise.appraise(item, self.league, self.scout, self.settings, chosen, live=live)
                     self.cache[key] = (time.monotonic(), result)
@@ -142,7 +149,7 @@ class App:
         self.tray = Tray(self)
         self.tray.start()
         self.updater = Updater(self)
-        for target in (self.load_data, self.worker, self.updater.run):
+        for target in (self.keep_fresh, self.worker, self.updater.run):
             threading.Thread(target=target, daemon=True).start()
         where = lambda hwnd: "game" if win.is_game(hwnd) else "own" if win.is_own(hwnd) else None
         threading.Thread(target=winapi.watch, daemon=True, args=(win, self._stop, lambda: HOTKEYS, where,
@@ -161,7 +168,7 @@ class App:
                         root.quit()
                         return
                     if what == "checking":
-                        popup.show_checking(data)
+                        popup.show_checking(*(data if isinstance(data, tuple) else (data,)))
                     elif what == "failed":
                         popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
                     elif what == "result":
