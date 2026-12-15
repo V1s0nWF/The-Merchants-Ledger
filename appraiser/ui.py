@@ -8,11 +8,22 @@ slides in, glides to a new height when its content changes, and fades out. It ne
 import math
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 import webbrowser
 
 from . import APP_NAME, NOTICE, VERSION
 from .appraise import fmt
 from .trade import value_band
+
+
+def fit(text, font, width):
+    """The text, cut with '…' so it fits in width pixels on one line."""
+    f = tkfont.Font(font=font)
+    if f.measure(text) <= width:
+        return text
+    while text and f.measure(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
 
 
 def number(text):
@@ -76,9 +87,9 @@ class Popup:
         self.hide_at = 0.0
         self.r = self.item = None
         self.on_toggle = self.on_live = self.on_search = self.on_listing = None
-        self.editing, self.entries, self.notes, self.game = False, {}, {}, None
+        self.editing, self.entries, self.typed, self.notes, self.game = False, {}, {}, {}, None
         self.spin = None
-        self.animating = self.ticking = False
+        self.animating = self.ticking = self.compact = False
 
     # ------------------------------------------------------------------ what it shows
     def show_checking(self, item, text="Checking prices...", failed=False):
@@ -121,7 +132,9 @@ class Popup:
         if not self.editing:
             return
         self.editing = False
-        self.entries = {}
+        for child in [e for pair in self.entries.values() for e in pair]:
+            child.destroy()
+        self.entries, self.typed = {}, {}
         self.win.catch_clicks(self.top.winfo_id())     # clicks only again: the keyboard goes back to the game
         if refocus:
             self.win.focus(self.game)
@@ -145,8 +158,8 @@ class Popup:
 
     def listing_state(self, listing_id, state):
         """The answer to 'is this listing still up?': open the search, or say it's gone."""
-        if not self.r:
-            return
+        if not self.r or listing_id not in [x.get("id") for x in self.r["rows"]]:
+            return                                     # an answer about an item that's no longer showing
         if state is False:
             self.notes[listing_id] = "SOLD"
         else:
@@ -159,6 +172,9 @@ class Popup:
         if not self.r:
             return
         self.r["chosen"] = set(self.r["chosen"]) ^ {i}
+        if self.editing:                               # editing: just tick it; Search uses it with the values typed
+            self.draw(self.r["item"], self.r)
+            return
         if self.on_toggle:
             self.on_toggle(set(self.r["chosen"]))
 
@@ -172,7 +188,9 @@ class Popup:
                    "text": f(TEXT, 9), "tiny": f(TEXT, 8), "row": f(TEXT, 9), "rowb": f(HEAD, 10, True),
                    "tag": f(HEAD, 7, True)}
 
-    def draw(self, item, r, status=None, spinning=True):
+    def draw(self, item, r, status=None, spinning=True, cap=None, compact=False):
+        """Draw the whole pop-up. If it would be taller than the screen, draw it again more compactly: mods on one
+        line each, then fewer listings (they're all on the trade site anyway)."""
         c = self.c
         c.delete("all")
         self.spin = None
@@ -250,6 +268,8 @@ class Popup:
 
         # mods: tick to search again
         if r and r["mods"]:
+            if self.editing:                           # keep what was typed across a redraw
+                self.typed.update({i: (lo.get(), hi.get()) for i, (lo, hi) in self.entries.items()})
             for child in [e for pair in self.entries.values() for e in pair]:
                 child.destroy()
             self.entries = {}
@@ -270,7 +290,7 @@ class Popup:
             self.panel(pad, top, W - pad, y, k)
 
         # the cheapest listings
-        rows = r["rows"][:int(self.settings.get("listings", 5))] if r else []
+        rows = r["rows"][:int(self.settings.get("listings", 5)) if cap is None else cap] if r else []
         if rows:
             y = self.section(y + 10 * k, "Cheapest listed", "%d for sale" % r["total"], F, W, pad, k)
             top = y
@@ -308,6 +328,12 @@ class Popup:
                                   text="Trade site: %d of %d searches left (%s limit)" % (left, hits, limit))
                 y = c.bbox(t)[3]
         H = int(y + pad)
+        if H > self.top.winfo_screenheight() - 60:
+            if not compact:
+                return self.draw(item, r, status, spinning, cap, compact=True)
+            if rows:
+                return self.draw(item, r, status, spinning, len(rows) - 1, compact=True)
+        self.compact = compact
         shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
                                  tags=("shape",))
         c.tag_lower(shape)
@@ -375,6 +401,8 @@ class Popup:
         tag = "mod%d" % i
         x = pad + 12 * k
         text = m["text"] if len(m["text"]) <= 54 else m["text"][:52] + "…"
+        if self.compact:                               # one line each, cut to fit beside the values
+            text = fit(text, F["row"], W - 2 * pad - (150 if self.editing else 100) * k - 20 * k)
         if not m["stat"]:
             t = c.create_text(x + 20 * k, y + 3 * k, anchor="nw", text=text + "  (not searchable)", font=F["row"],
                               fill=DIM, width=W - 2 * pad - 40 * k)
@@ -391,11 +419,12 @@ class Popup:
         right = W - pad - 12 * k
         if self.editing:                               # min and max boxes, filled with what was searched
             lo, hi = used if used else value_band(m["stat"][1], float(self.settings.get("roll_percent", 80)) / 100)
+            shown = self.typed.get(i) or tuple("" if v is None else "%g" % v for v in (lo, hi))
             boxes = []
-            for value in (hi, lo):
+            for value in (shown[1], shown[0]):
                 e = tk.Entry(c, width=6, font=F["row"], bg=BG, fg=FG, insertbackground=FG, relief="flat",
                              justify="right", highlightthickness=1, highlightbackground=LINE, highlightcolor=acc)
-                e.insert(0, "" if value is None else "%g" % value)
+                e.insert(0, value)
                 e.bind("<Return>", lambda ev: self.run_edit())
                 e.bind("<Escape>", lambda ev: self.cancel_edit())
                 c.create_window(right, y + 2 * k, anchor="ne", window=e)
@@ -462,7 +491,7 @@ class Popup:
             return
         sh = self.top.winfo_screenheight()
         x, y = self.pos
-        y1 = min(max(y, 0), sh - H - 40)
+        y1 = max(0, min(y, sh - H - 40))
         self.glide = (time.perf_counter(), self.size[1], H, y, y1, W, GLIDE)
         self.animate()
 
@@ -474,7 +503,7 @@ class Popup:
             sw, sh = self.top.winfo_screenwidth(), self.top.winfo_screenheight()
             cx, cy = self.win.cursor() or (100, 100)
             x = cx + 28 if cx + 28 + W < sw else cx - W - 28
-            y = min(max(cy - 60, 0), sh - H - 40)
+            y = max(0, min(cy - 60, sh - H - 40))
             self.top.update_idletasks()
             self.win.catch_clicks(self.top.winfo_id())   # clicks land, focus stays with the game
             self.win.set_layered(self.top.winfo_id(), 0, KEY)
@@ -490,6 +519,7 @@ class Popup:
             self.top.after(120, self._tick)
 
     def hide(self):
+        self.end_edit()                                # closing while editing: the keyboard goes back to the game
         self.visible = False
         self.fade_to(0.0)
 

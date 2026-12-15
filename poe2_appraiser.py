@@ -28,6 +28,7 @@ class App:
         self.ui = queue.Queue()
         self.jobs = queue.Queue(maxsize=1)
         self.cache = {}
+        self.job_lock = threading.Lock()
         self.tray = self.updater = self.win = self.root = self.popup = None
         self.last_copy, self.current, self.chosen_now, self.pending = ("", 0.0), None, None, None
 
@@ -39,8 +40,9 @@ class App:
             store.log_error("trade site lists failed", e)
             self.toast("Can't reach the trade site right now; prices will be poe2scout only.")
         self.leagues = trade.CATALOG.leagues
-        if self.league not in self.leagues:
+        if self.leagues and self.league not in self.leagues:
             self.league = trade.CATALOG.default_league()
+        self.league = self.league or "Standard"      # no lists and nothing saved: for now only, not saved
         self.scout.refresh(self.league)
 
     def keep_fresh(self):
@@ -69,15 +71,16 @@ class App:
         if not item:
             return
         self.current = (text, item)
+        self.ui.put(("checking", item))   # before the job: a quick cached answer must not be covered by this
         self.queue_job(text, item, None)
-        self.ui.put(("checking", item))
 
     def queue_job(self, text, item, chosen, live=False, bounds=None):
-        try:
-            self.jobs.get_nowait()       # a newer request replaces one still waiting
-        except queue.Empty:
-            pass
-        self.jobs.put((text, item, chosen, live, bounds))
+        with self.job_lock:              # two threads queue jobs: the window's and the copy listener's
+            try:
+                self.jobs.get_nowait()   # a newer request replaces one still waiting
+            except queue.Empty:
+                pass
+            self.jobs.put_nowait((text, item, chosen, live, bounds))
 
     def search_with(self, chosen, bounds):
         """The pop-up's editor: search with the ticked rows and the values typed in."""
@@ -101,10 +104,14 @@ class App:
         if not self.current:
             return
         self.popup.busy()
-        self.chosen_now = chosen
+        self.chosen_now, copy = chosen, self.current
         if self.pending:
             self.root.after_cancel(self.pending)
-        self.pending = self.root.after(600, lambda: self.queue_job(*self.current, self.chosen_now))
+
+        def go():
+            if self.current is copy:     # still the same item: a new copy since then cancels this search
+                self.queue_job(*copy, self.chosen_now)
+        self.pending = self.root.after(600, go)
 
     def worker(self):
         while not self._stop.is_set():
@@ -125,8 +132,10 @@ class App:
                     result = appraise.appraise(item, self.league, self.scout, self.settings, chosen, live=live,
                                                bounds=bounds)
                     self.cache[key] = (time.monotonic(), result)
+                    for old in [k for k, (t, _) in self.cache.items() if time.monotonic() - t > CACHE_FOR]:
+                        del self.cache[old]
                 self.last_link = result["link"] or self.last_link
-                self.ui.put(("result", result))
+                self.ui.put(("result", (text, result)))
             except Exception as e:
                 store.log_error("price check failed", e)
                 self.ui.put(("failed", item))
@@ -184,7 +193,10 @@ class App:
                     elif what == "failed":
                         popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
                     elif what == "result":
-                        popup.show_result(data, self.recheck, self.go_live, self.search_with, self.check_listing)
+                        text, result = data
+                        if self.current and text == self.current[0]:   # an older copy's answer: too late
+                            popup.show_result(result, self.recheck, self.go_live, self.search_with,
+                                              self.check_listing)
                     elif what == "listing":
                         popup.listing_state(*data)
                     elif what == "settings":

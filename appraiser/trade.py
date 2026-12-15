@@ -5,6 +5,7 @@ requests are allowed (X-Rate-Limit-Ip, e.g. "5:10:60" = 5 searches per 10 s, els
 under those numbers with one request to spare, and a 429 makes it wait as long as Retry-After says.
 """
 import calendar
+import math
 import http.client
 import json
 import re
@@ -172,14 +173,17 @@ class Catalog:
             if self.stats:
                 return
             leagues, _ = net.cached_json(f"{SITE}/api/trade2/data/leagues", "trade-leagues.json", 6 * 3600)
-            self.leagues = [x["id"] for x in leagues.get("result", []) if x.get("realm") == "poe2"]
             stats, _ = net.cached_json(f"{SITE}/api/trade2/data/stats", "trade-stats.json", 24 * 3600)
+            items, _ = net.cached_json(f"{SITE}/api/trade2/data/items", "trade-items.json", 24 * 3600)
+            index = {}
             for group in stats.get("result", []):
                 for e in group.get("entries", []):
-                    self.stats.setdefault(e["text"].lower(), {})[group["id"]] = e["id"]
-            items, _ = net.cached_json(f"{SITE}/api/trade2/data/items", "trade-items.json", 24 * 3600)
+                    index.setdefault(e["text"].lower(), {})[group["id"]] = e["id"]
             bases = {e["type"] for g in items.get("result", []) for e in g.get("entries", []) if e.get("type")}
+            # all three or none: half-loaded lists would stick until a restart
+            self.leagues = [x["id"] for x in leagues.get("result", []) if x.get("realm") == "poe2"]
             self.bases = sorted(bases, key=len, reverse=True)
+            self.stats = index
 
     def default_league(self):
         """The current challenge league (not Hardcore, not Standard), else the first one."""
@@ -230,7 +234,7 @@ def build_query(item, base, filters=(), count=None):
     q = {"status": {"option": STATUS}, "filters": {}}
     if base:
         q["type"] = base
-    if item["rarity"] == "Unique":
+    if item["rarity"] == "Unique" and not item["unid"]:   # unidentified: the copy shows only the base
         q["name"] = item["name"]
     tf, misc = {}, {}
     if item["rarity"] in ("Rare", "Magic", "Normal") and not item["unid"]:
@@ -269,8 +273,8 @@ def value_band(value, ratio):
         return None, None
     near, far = value * ratio, value * (2 - ratio)
     lo, hi = (near, far) if value > 0 else (far, near)
-    digits = 0 if abs(value) >= 20 else 1
-    return round(lo, digits), round(hi, digits)
+    step = 1 if abs(value) >= 20 else 0.1                # rounded outwards, so your own roll is always inside
+    return round(math.floor(lo / step + 1e-9) * step, 1), round(math.ceil(hi / step - 1e-9) * step, 1)
 
 
 CACHE_FOR = 900               # an identical search within 15 minutes reuses its answer: searches are the scarce part

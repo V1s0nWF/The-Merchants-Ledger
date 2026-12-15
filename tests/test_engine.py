@@ -84,7 +84,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(found[0], ("explicit.life", 56.0))
         self.assertEqual(found[3], ("explicit.attr", -12.0))       # reduced counts as negative increased
         q = trade.build_query(item, item["base"], [(sid, *trade.value_band(v, 0.8)) for sid, v in found])["query"]
-        self.assertEqual(q["stats"][0]["filters"][0]["value"], {"min": 45, "max": 67})   # 80-120% of 56
+        self.assertEqual(q["stats"][0]["filters"][0]["value"], {"min": 44, "max": 68})   # 80-120% of 56, outwards
         self.assertEqual(q["stats"][0]["filters"][3]["value"], {"min": -14.4, "max": -9.6})
         self.assertEqual(q["filters"]["misc_filters"]["filters"]["corrupted"], {"option": "false"})
 
@@ -256,8 +256,14 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(bodies), 2)
         self.assertIn("stats", bodies[0]["query"])                       # first: DPS and the mods
         self.assertNotIn("stats", bodies[1]["query"])                    # then: just its DPS, a little looser
-        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 62, "max": 115})
+        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 61, "max": 116})
         self.assertEqual(r["prices"], [1.0])
+
+    def test_band_always_holds_the_roll(self):
+        for value in (25.5, 24.5, 56, -12, 88.5, 14.4, 3, 0.15, -0.5, 1000.5):
+            for ratio in (0.6, 0.8, 0.9, 1.0):
+                lo, hi = trade.value_band(value, ratio)
+                self.assertTrue(lo <= value <= hi, (value, ratio, lo, hi))
 
     def test_links_carry_the_search(self):
         body = {"query": {"name": "Goldrim"}, "sort": {"price": "asc"}}
