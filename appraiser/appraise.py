@@ -1,4 +1,6 @@
 """Turn a copied item into a price and a verdict: keep it, sell it on the market, or vendor it."""
+import calendar
+import time
 from urllib.parse import quote
 
 from . import store, trade
@@ -13,6 +15,20 @@ def money(ex, rates):
         if rates.get(rid) and ex / rates[rid] >= 0.01:
             parts.append("%s %s" % (fmt(ex / rates[rid]), short))
     return " · ".join(parts)
+
+
+def trend(hist):
+    """(change in %, over how long) from poe2scout's past prices, newest first; None with fewer than two."""
+    if len(hist) < 2 or not hist[-1][1]:
+        return None
+    try:
+        t1 = calendar.timegm(time.strptime(hist[0][0][:19], "%Y-%m-%dT%H:%M:%S"))
+        t0 = calendar.timegm(time.strptime(hist[-1][0][:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+    hours = max(1, round((t1 - t0) / 3600))
+    span = "%d h" % hours if hours < 48 else "%d days" % round(hours / 24)
+    return round((hist[0][1] - hist[-1][1]) / hist[-1][1] * 100), span
 
 
 def fmt(n):
@@ -43,7 +59,7 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
     threshold = float(settings.get("sell_threshold_ex", 3))
     out = {"item": item, "league": league, "value": None, "lines": [], "link": None, "source": None, "error": None,
            "mods": [], "chosen": set(), "rows": [], "total": None, "can_go_live": False, "filters": {},
-           "query_id": None}
+           "query_id": None, "trend": None}
     entry = scout.find(item)
     stack = item["stack"] or 1
     if item["stack"] is not None:                             # currency and the like: the Currency Exchange
@@ -85,9 +101,11 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
             when, price, _ = hist[0]
             out["value"], out["source"] = price * stack, "history"
             out["lines"].append(("Last known price on %s (poe2scout)" if out["error"] else
-                                 "None listed now. Last known price on %s (poe2scout)") % when)
+                                 "None listed now. Last known price on %s (poe2scout)") % when[:10])
         elif entry.get("CurrentPrice"):
             out["value"], out["source"] = entry["CurrentPrice"] * stack, "poe2scout"
+    if out["source"] in ("poe2scout", "history") and entry and entry.get("ItemId"):
+        out["trend"] = trend(scout.history(league, entry["ItemId"]))
     out["budget"] = trade.LIMITER.budget()
     out["money"] = money(out["value"], rates)
     out["verdict"] = verdict(item, out["value"], threshold, out["source"] == "trade")

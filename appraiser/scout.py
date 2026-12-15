@@ -61,8 +61,9 @@ class Scout:
             return self._by_unique.get((item["name"], item["base"]))
         return self._by_name.get(item["name"])
 
-    def history(self, league, item_id, count=10):
-        """Past prices for an item, newest first: [(time text, price in Exalted, how many traded)]."""
+    def history(self, league, item_id, count=24):
+        """Past prices for an item, newest first: [(ISO time, price in Exalted, how many traded)]. Busy items have
+        one an hour, quiet ones one every day or two."""
         hit = self._history.get((league, item_id))
         if hit and time.monotonic() - hit[0] < 900:
             return hit[1]
@@ -71,7 +72,7 @@ class Scout:
         except (OSError, ValueError, urllib.error.URLError) as e:
             store.log_error(f"poe2scout history failed: {e}")
             return []
-        rows = [(h.get("Time", "")[:10], h.get("Price") or 0, h.get("Quantity") or 0)
+        rows = [(h.get("Time", ""), h.get("Price") or 0, h.get("Quantity") or 0)
                 for h in data.get("PriceHistory", []) if h.get("Price")]
         self._history[(league, item_id)] = (time.monotonic(), rows)
         return rows

@@ -233,7 +233,15 @@ class Popup:
             b = c.bbox(v)
             c.create_text(b[2] + 12 * k, b[3] - 6 * k, anchor="sw", text=rest.replace(" · ", "   "),
                           font=F["text"], fill=acc2)
-            y = b[3] + 6 * k
+            y = b[3] + 2 * k
+            if r.get("trend"):                         # where poe2scout's price has been heading
+                pct, span = r["trend"]
+                mark, col = ("▲", GOOD) if pct >= 3 else ("▼", BAD) if pct <= -3 else ("●", FG2)
+                words = "steady" if mark == "●" else "%s %d%%" % (mark, abs(pct))
+                c.create_text(pad, y, anchor="nw", text="%s over the last %s" % (words, span), font=F["tiny"],
+                              fill=col)
+                y += 16 * k
+            y += 4 * k
 
         # the verdict as a soft pill, or a spinner while checking
         if status:

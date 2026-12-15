@@ -103,6 +103,9 @@ class Engine(unittest.TestCase):
             def find(self, it):
                 return {"ItemId": 1, "CurrentPrice": 175.0}
 
+            def history(self, league, item_id):
+                return []
+
         out = appraise.appraise(item, "L", FakeScout(), {}, use_trade=False)
         self.assertEqual(out["value"], 525.0)
         self.assertEqual(out["verdict"][0], "keep")
@@ -199,12 +202,16 @@ class Engine(unittest.TestCase):
 
             def find(self, it):
                 return {"ItemId": 1, "CurrentPrice": 17.0}
+
+            def history(self, league, item_id):
+                return [("2026-12-15T10:00:00Z", 17.0, 5), ("2026-12-14T10:00:00Z", 20.0, 5)]
         real, trade.price_item = trade.price_item, lambda *a: self.fail("searched the trade site")
         try:
             out = appraise.appraise(item, "L", FakeScout(), {})
         finally:
             trade.price_item = real
         self.assertEqual((out["value"], out["source"], out["can_go_live"]), (17.0, "poe2scout", True))
+        self.assertEqual(out["trend"], (-15, "24 h"))
 
     def test_money_reads_naturally(self):
         self.assertEqual([appraise.fmt(n) for n in (1.0, 2.5, 0.5, 0.35, 12.4, 155.2)],
@@ -283,6 +290,14 @@ class Engine(unittest.TestCase):
             self.assertIsNone(trade.still_listed("abc", "q"))
         finally:
             trade.call = real
+
+    def test_trend(self):
+        hist = [("2026-12-15T21:47:44.11Z", 205.87, 1), ("2026-12-15T15:47:44Z", 214.57, 1),
+                ("2026-12-15T10:47:44Z", 169.78, 1)]
+        self.assertEqual(appraise.trend(hist), (21, "11 h"))
+        self.assertEqual(appraise.trend([("2026-12-14T23:47:45Z", 16.92, 1), ("2026-12-11T23:47:45Z", 15, 1)]),
+                         (13, "3 days"))
+        self.assertIsNone(appraise.trend([("2026-12-14T23:47:45Z", 16.92, 1)]))
 
     def test_not_an_item(self):
         self.assertIsNone(items.parse_item("hello"))
