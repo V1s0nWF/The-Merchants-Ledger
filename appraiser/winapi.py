@@ -51,6 +51,7 @@ class Windows:
         u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
         u.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
         u.GetCursorPos.argtypes = [ctypes.POINTER(w.POINT)]
+        u.SetLayeredWindowAttributes.argtypes = [w.HWND, w.DWORD, ctypes.c_ubyte, w.DWORD]
         k.GlobalLock.argtypes, k.GlobalLock.restype = [w.HANDLE], w.LPVOID
         k.GlobalUnlock.argtypes = [w.HANDLE]
 
@@ -114,6 +115,26 @@ class Windows:
         style = self.get_long(hwnd, -20)
         if not style & COMPOSITED:
             self.set_long(hwnd, -20, style | COMPOSITED)
+
+    def set_layered(self, window_id, alpha, key=None):
+        """Opacity (0-1) and an optional see-through colour ('#rrggbb'), set straight through Windows: Tk's own -alpha
+        rewrites the window's style, which would undo click handling on every frame of a fade."""
+        flags, ref = 0x2, 0                              # LWA_ALPHA
+        if key:
+            r, g, b = int(key[1:3], 16), int(key[3:5], 16), int(key[5:7], 16)
+            flags, ref = flags | 0x1, r | g << 8 | b << 16  # LWA_COLORKEY
+        self.user.SetLayeredWindowAttributes(self.root(window_id), ref, max(0, min(255, int(alpha * 255))), flags)
+
+    def window_colors(self, window_id, caption, border):
+        """Windows 11: the title bar and border in the app's own colours (ignored on older Windows)."""
+        hwnd = self.root(window_id)
+        for attr, hexcol in ((35, caption), (34, border)):
+            r, g, b = int(hexcol[1:3], 16), int(hexcol[3:5], 16), int(hexcol[5:7], 16)
+            try:
+                colour = ctypes.c_int(r | g << 8 | b << 16)
+                ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(hwnd, attr, ctypes.byref(colour), 4)
+            except (OSError, AttributeError):
+                pass
 
     def dark_title(self, window_id):
         """A dark title bar (Windows 10 20H1+/11), to match the dark window."""

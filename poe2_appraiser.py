@@ -159,7 +159,7 @@ class App:
                     if what == "checking":
                         popup.show_checking(data)
                     elif what == "failed":
-                        popup.show_checking(data, "Price check failed (details in errors.log).")
+                        popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
                     elif what == "result":
                         popup.show_result(data, self.recheck)
                     elif what == "settings":

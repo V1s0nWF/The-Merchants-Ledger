@@ -1,202 +1,380 @@
-"""The price pop-up and the settings window, in The Tenno Collective's look (dark panel, one accent colour).
+"""The price pop-up and the settings window, in The Tenno Collective's look and motion.
 
-The pop-up never takes focus from the game (clicks land on it, keys stay with the game). It hides after a few
-seconds, but stays while the mouse is on it, so mods can be ticked and listings opened.
+The pop-up is one canvas drawn in a single pass (no stacked widgets, so nothing flickers): a rounded dark panel with
+a 1-pixel accent border, a hexagon mark, small uppercase headings, inner panels for mods and listings. It fades and
+slides in, glides to a new height when its content changes, and fades out. It never takes focus from the game
+(clicks land on it, keys stay with the game), and it stays while the mouse is on it.
 """
+import math
 import time
 import tkinter as tk
 import webbrowser
 
 from . import APP_NAME, NOTICE, VERSION
 
-BG, BG2, FG, FG2, DIM, LINE = "#0b0f15", "#111720", "#e8edf3", "#a9b4c2", "#6f7c8c", "#1f2833"
+BG, PANEL, HOVER, FG, FG2, DIM, LINE = "#0b0f15", "#101722", "#18222f", "#e8edf3", "#a9b4c2", "#6f7c8c", "#1f2833"
 GOOD, WARN, BAD = "#5fd38d", "#f2b84b", "#f2647a"
 THEMES = {"Teal": ("#4fd1c5", "#e6c27a"), "Gold": ("#e3b95b", "#f4ecd8"), "Violet": ("#a78bfa", "#f0abfc"),
           "Ember": ("#f06b47", "#d9c27a"), "Azure": ("#43b8ff", "#b6f0ff")}
 RARITY = {"Unique": "#d98a4b", "Rare": "#e8d36a", "Magic": "#8f9bff", "Gem": "#3cc2b6", "Currency": "#c9b98f"}
 VERDICT = {"market": GOOD, "vendor": BAD, "keep": WARN, "unknown": DIM}
 HEAD, TEXT = "Bahnschrift", "Segoe UI"
-GRACE = 0.7                 # seconds the pop-up stays after the mouse leaves it
+KEY = "#010203"            # painted in this colour = see-through: the rounded corners
+FADE_IN, FADE_OUT, GLIDE = 0.16, 0.28, 0.16   # seconds: appear quickly, leave gently
+GRACE = 0.7                # seconds the pop-up stays after the mouse leaves it
 
 
 def accent(settings):
-    return THEMES.get(settings.get("theme"), THEMES["Teal"])[0]
+    return THEMES.get(settings.get("theme"), THEMES["Teal"])
+
+
+def smooth(p):
+    return p * p * (3 - 2 * p)  # smoothstep: gentle start and end
+
+
+def blend(a, b, t):
+    """Mix two '#rrggbb' colours: t=0 gives a, t=1 gives b."""
+    ca, cb = [int(a[i:i + 2], 16) for i in (1, 3, 5)], [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(ca, cb))
+
+
+def rounded(x0, y0, x1, y1, r):
+    """Points for a rounded rectangle drawn as a smoothed polygon (each straight edge's ends doubled)."""
+    return [x0 + r, y0, x0 + r, y0, x1 - r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y0 + r, x1, y1 - r, x1, y1 - r,
+            x1, y1, x1 - r, y1, x1 - r, y1, x0 + r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y1 - r, x0, y0 + r,
+            x0, y0 + r, x0, y0]
+
+
+def hexagon(cx, cy, r):
+    return [v for a in range(-90, 270, 60) for v in (cx + r * math.cos(math.radians(a)),
+                                                     cy + r * math.sin(math.radians(a)))]
 
 
 class Popup:
     def __init__(self, root, win, settings):
         self.win, self.settings = win, settings
-        self.top = tk.Toplevel(root, bg=LINE, padx=1, pady=1)
+        self.top = tk.Toplevel(root, bg=KEY)
         self.top.withdraw()
         self.top.overrideredirect(True)
         self.top.attributes("-topmost", True)
-        self.body = tk.Frame(self.top, bg=BG)
-        self.body.pack(fill="both", expand=True)
-        self.hide_at, self.visible = 0.0, False
-        self.status = None
+        self.c = tk.Canvas(self.top, bg=KEY, highlightthickness=0, bd=0)
+        self.c.pack()
+        self.alpha, self.visible, self.mapped = 0.0, False, False
+        self.fade = self.glide = None
+        self.size = (0, 0)
+        self.pos = (0, 0)
+        self.hide_at = 0.0
+        self.r = self.item = None
         self.on_toggle = None
+        self.spin = None
+        self.animating = False
         self._tick()
 
-    # ------------------------------------------------------------ building blocks
-    def font(self, size, family=TEXT, bold=False):
+    # ------------------------------------------------------------------ what it shows
+    def show_checking(self, item, text="Checking prices...", failed=False):
+        self.r, self.item = None, item
+        self.draw(item, None, text, spinning=not failed)
+        self.appear(keep_open=not failed)
+
+    def busy(self, text="Checking the market..."):
+        """A mod was ticked: same pop-up, with a spinner where the verdict was."""
+        if self.r:
+            self.draw(self.r["item"], self.r, text)
+            self.hide_at = time.monotonic() + 30
+
+    def show_result(self, r, on_toggle):
+        self.r, self.item, self.on_toggle = dict(r), r["item"], on_toggle
+        self.draw(r["item"], self.r)
+        self.appear()
+
+    def flip(self, i):
+        """Tick or untick a mod: show it at once, then search again."""
+        if not self.r:
+            return
+        self.r["chosen"] = set(self.r["chosen"]) ^ {i}
+        if self.on_toggle:
+            self.on_toggle(set(self.r["chosen"]))
+
+    # ------------------------------------------------------------------ drawing
+    def fonts(self):
         k = float(self.settings.get("scale", 100)) / 100
-        return (family, max(7, round(size * k)), "bold" if bold else "normal")
 
-    def label(self, parent, text, color=FG, size=10, family=TEXT, bold=False, **pack):
-        w = tk.Label(parent, text=text, bg=parent["bg"], fg=color, font=self.font(size, family, bold), anchor="w",
-                     justify="left")
-        w.pack(**({"fill": "x", "anchor": "w"} | pack))
-        return w
+        def f(family, size, bold=False):
+            return (family, max(7, round(size * k)), "bold" if bold else "normal")
+        return k, {"name": f(HEAD, 13, True), "value": f(HEAD, 20, True), "head": f(HEAD, 8, True),
+                   "text": f(TEXT, 9), "tiny": f(TEXT, 8), "row": f(TEXT, 9), "rowb": f(HEAD, 10, True)}
 
-    def section(self, title, extra=""):
-        row = tk.Frame(self.body, bg=BG)
-        row.pack(fill="x", padx=14, pady=(10, 3))
-        self.label(row, title.upper(), DIM, 7, HEAD, True, side="left", fill=None)
-        if extra:
-            self.label(row, extra, DIM, 7, HEAD, side="right", fill=None)
-        tk.Frame(self.body, bg=LINE, height=1).pack(fill="x", padx=14, pady=(0, 3))
+    def draw(self, item, r, status=None, spinning=True):
+        c = self.c
+        c.delete("all")
+        self.spin = None
+        k, F = self.fonts()
+        acc, acc2 = accent(self.settings)
+        W, pad = int(350 * k), int(16 * k)
+        inner = W - 2 * pad
+        y = pad
 
-    def clickable(self, widget, action, hover_bg=BG2):
-        def paint(bg):
-            widget.configure(bg=bg)
-            for child in widget.winfo_children():
-                child.configure(bg=bg)
-        widget.bind("<Enter>", lambda e: paint(hover_bg))
-        widget.bind("<Leave>", lambda e: paint(BG))
-        for w in [widget, *widget.winfo_children()]:
-            w.bind("<Button-1>", lambda e: action())
-            w.configure(cursor="hand2")
-
-    def clear(self):
-        for child in self.body.winfo_children():
-            child.destroy()
-        self.status = None
-
-    def header(self, item):
-        head = tk.Frame(self.body, bg=BG)
-        head.pack(fill="x")
-        tk.Frame(head, bg=accent(self.settings), width=3).pack(side="left", fill="y")
-        close = self.label(head, "✕", DIM, 10, side="right", fill=None, anchor="ne", padx=8, pady=6)
-        close.bind("<Button-1>", lambda e: self.hide())
-        close.configure(cursor="hand2")
-        box = tk.Frame(head, bg=BG, padx=11, pady=8)
-        box.pack(side="left", fill="x", expand=True)
-        self.label(box, item["name"] or item["base"], RARITY.get(item["rarity"], FG), 12, HEAD, True)
+        # header: hexagon mark, name in its rarity colour, close
+        hx, hy = pad + 7 * k, y + 9 * k
+        c.create_polygon(hexagon(hx, hy, 7 * k), outline=acc, fill="", width=max(1, round(1.6 * k)))
+        c.create_polygon(hexagon(hx, hy, 2.6 * k), outline="", fill=acc)
+        tx = pad + 24 * k
+        name = c.create_text(tx, y, anchor="nw", text=item["name"] or item["base"], font=F["name"],
+                             fill=RARITY.get(item["rarity"], FG), width=inner - 50 * k)
+        close = c.create_text(W - pad + 2 * k, y - 2 * k, anchor="ne", text="✕", font=F["text"], fill=DIM,
+                              tags=("close",))
+        self.hover(close, DIM, FG)
+        c.tag_bind("close", "<Button-1>", lambda e: self.hide())
+        y = c.bbox(name)[3] + 1 * k
         bits = [item["base"]] if item["base"] != item["name"] else []
         bits += ["item level %d" % item["ilvl"]] if item["ilvl"] else []
         bits += ["stack of %d" % item["stack"]] if item["stack"] else []
         bits += ["corrupted"] if item["corrupted"] else []
         if bits:
-            self.label(box, " · ".join(bits), DIM, 8)
-        return box
+            t = c.create_text(tx, y, anchor="nw", text="  ·  ".join(bits), font=F["tiny"], fill=DIM, width=inner)
+            y = c.bbox(t)[3]
+        y += 12 * k
 
-    # ------------------------------------------------------------ what it shows
-    def show_checking(self, item, text="Checking prices..."):
-        self.clear()
-        box = self.header(item)
-        self.status = self.label(box, text, FG2, 10, pady=(6, 0))
-        self.place(keep_open=True)
-
-    def busy(self, text="Checking the market..."):
-        """A mod was ticked: keep everything, just say a new search is running."""
-        if self.status is not None:
-            self.status.configure(text=text, fg=FG2)
-            self.hide_at = time.monotonic() + 30
-
-    def show_result(self, r, on_toggle):
-        self.on_toggle = on_toggle
-        self.clear()
-        item, acc = r["item"], accent(self.settings)
-        box = self.header(item)
-        kind, text = r["verdict"]
-        if r["money"]:
-            value = tk.Frame(box, bg=BG)
-            value.pack(fill="x", pady=(6, 0))
+        # the price, big, with the other currencies beside it
+        if r and r.get("money"):
             ex, _, rest = r["money"].partition(" · ")
-            self.label(value, ex, FG, 17, HEAD, True, side="left", fill=None)
-            self.label(value, "   " + rest.replace(" · ", "   "), FG2, 9, side="left", fill=None, pady=(7, 0))
-        self.status = self.label(box, "● " + text, VERDICT[kind], 9, HEAD, True, pady=(2, 0))
-        for line in r["lines"]:
-            self.label(box, line, DIM, 8)
-        if r["error"]:
-            self.label(box, r["error"], WARN, 8)
-        if r["mods"]:
-            self.section("Mods searched", "click to tick or untick")
+            v = c.create_text(pad, y, anchor="nw", text=ex, font=F["value"], fill=FG)
+            b = c.bbox(v)
+            c.create_text(b[2] + 12 * k, b[3] - 6 * k, anchor="sw", text=rest.replace(" · ", "   "),
+                          font=F["text"], fill=acc2)
+            y = b[3] + 6 * k
+
+        # the verdict as a soft pill, or a spinner while checking
+        if status:
+            if spinning:
+                self.spin = (c.create_arc(pad, y, pad + 14 * k, y + 14 * k, start=0, extent=270, style="arc",
+                                          outline=acc, width=max(2, round(2 * k))), 0)
+                self.animate()
+            t = c.create_text(pad + (22 * k if spinning else 0), y + 7 * k, anchor="w", text=status, font=F["text"],
+                              fill=FG2 if spinning else WARN)
+            y = max(c.bbox(t)[3], y + 14 * k) + 8 * k
+        elif r:
+            kind, text = r["verdict"]
+            col = VERDICT[kind]
+            title, _, detail = text.partition(": ")
+            t1 = c.create_text(pad + 12 * k, y + 8 * k, anchor="nw", text="●  " + title.upper(), font=F["head"],
+                               fill=col)
+            yy = c.bbox(t1)[3] + 2 * k
+            if detail:
+                t2 = c.create_text(pad + 12 * k, yy, anchor="nw", text=detail[:1].upper() + detail[1:],
+                                   font=F["tiny"], fill=FG2, width=inner - 24 * k)
+                yy = c.bbox(t2)[3]
+            pill = c.create_polygon(rounded(pad, y, W - pad, yy + 8 * k, 8 * k), smooth=True,
+                                    fill=blend(BG, col, 0.13), outline=blend(BG, col, 0.35))
+            c.tag_lower(pill)
+            y = yy + 16 * k
+
+        # notes under the verdict
+        for line, col in ([(l, DIM) for l in r["lines"]] + ([(r["error"], WARN)] if r["error"] else [])) if r else []:
+            t = c.create_text(pad, y, anchor="nw", text=line, font=F["tiny"], fill=col, width=inner)
+            y = c.bbox(t)[3] + 2 * k
+
+        # mods: tick to search again
+        if r and r["mods"]:
+            y = self.section(y + 8 * k, "Mods searched", "click to tick or untick", F, W, pad, k)
+            top = y
+            y += 4 * k
             for i, m in enumerate(r["mods"]):
-                self.mod_row(i, m, i in r["chosen"], set(r["chosen"]), acc)
-        rows = r["rows"][:int(self.settings.get("listings", 5))]
+                y = self.mod_row(i, m, i in r["chosen"], y, F, W, pad, k, acc, acc2)
+            y += 4 * k
+            self.panel(pad, top, W - pad, y, k)
+
+        # the cheapest listings
+        rows = r["rows"][:int(self.settings.get("listings", 5))] if r else []
         if rows:
-            self.section("Cheapest listed", "%d for sale" % r["total"])
-            for x in rows:
-                self.listing_row(x, r["link"])
-        foot = tk.Frame(self.body, bg=BG, padx=14, pady=8)
-        foot.pack(fill="x")
-        if r["link"]:
-            go = self.label(foot, "Open on trade site ↗", acc, 9, HEAD, True, side="left", fill=None)
-            go.bind("<Button-1>", lambda e: webbrowser.open(r["link"]))
-            go.configure(cursor="hand2")
-        source = {"trade": "live listings", "poe2scout": "poe2scout", "history": "poe2scout history"}.get(r["source"])
-        self.label(foot, "   " + r["league"] + (" · " + source if source else ""), DIM, 7, side="right", fill=None)
-        self.place()
+            y = self.section(y + 10 * k, "Cheapest listed", "%d for sale" % r["total"], F, W, pad, k)
+            top = y
+            y += 4 * k
+            for n, x in enumerate(rows):
+                y = self.listing_row(n, x, r["link"], y, F, W, pad, k, acc2)
+            y += 4 * k
+            self.panel(pad, top, W - pad, y, k)
 
-    def mod_row(self, i, mod, on, chosen, acc):
-        row = tk.Frame(self.body, bg=BG, padx=12, pady=1)
-        row.pack(fill="x")
-        text = mod["text"] if len(mod["text"]) <= 52 else mod["text"][:50] + "…"
-        if not mod["stat"]:
-            self.label(row, "–   " + text + "  (can't be searched)", DIM, 9)
-            return
-        self.label(row, "☑" if on else "☐", acc if on else DIM, 11, side="left", fill=None)
-        self.label(row, " " + text, FG if on else DIM, 9, side="left", fill=None)
-        if mod.get("kind", "explicit") != "explicit":
-            self.label(row, "  " + mod["kind"], DIM, 7, HEAD, side="left", fill=None, pady=(2, 0))
-        self.clickable(row, lambda: self.on_toggle and self.on_toggle(chosen ^ {i}))
+        # footer: open on the trade site, league and source
+        if r:
+            y += 12 * k
+            if r["link"]:
+                go = c.create_text(pad, y, anchor="nw", text="OPEN ON TRADE SITE  ↗", font=F["head"], fill=acc,
+                                   tags=("go",))
+                self.hover(go, acc, acc2)
+                c.tag_bind("go", "<Button-1>", lambda e: webbrowser.open(r["link"]))
+                y = c.bbox(go)[3] + 4 * k
+            source = {"trade": "live listings", "poe2scout": "poe2scout", "history": "poe2scout history"}.get(
+                r["source"])
+            t = c.create_text(pad, y, anchor="nw", text=r["league"] + ("  ·  " + source if source else ""),
+                              font=F["tiny"], fill=DIM, width=inner)
+            y = c.bbox(t)[3]
+        H = int(y + pad)
+        shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
+                                 tags=("shape",))
+        c.tag_lower(shape)
+        self.radius = 12 * k
+        self.resize(W, H)
 
-    def listing_row(self, x, link):
-        row = tk.Frame(self.body, bg=BG, padx=14, pady=2)
-        row.pack(fill="x")
+    def section(self, y, title, right, F, W, pad, k):
+        c = self.c
+        t = c.create_text(pad + 2 * k, y, anchor="nw", text=title.upper(), font=F["head"], fill=FG2)
+        c.create_text(W - pad - 2 * k, y + 1 * k, anchor="ne", text=right, font=F["tiny"], fill=DIM)
+        return c.bbox(t)[3] + 6 * k
+
+    def panel(self, x0, y0, x1, y1, k):
+        p = self.c.create_polygon(rounded(x0, y0, x1, y1, 8 * k), smooth=True, fill=PANEL, outline=LINE)
+        self.c.tag_lower(p)
+
+    def hover(self, item, normal, lit):
+        self.c.tag_bind(item, "<Enter>", lambda e: (self.c.itemconfigure(item, fill=lit),
+                                                    self.c.configure(cursor="hand2")))
+        self.c.tag_bind(item, "<Leave>", lambda e: (self.c.itemconfigure(item, fill=normal),
+                                                    self.c.configure(cursor="")))
+
+    def row_box(self, tag, y0, y1, W, pad, k, action):
+        """A row that lights up under the mouse and does something when clicked."""
+        c = self.c
+        box = c.create_rectangle(pad + 4 * k, y0, W - pad - 4 * k, y1, fill=PANEL, outline="", tags=(tag,))
+        c.tag_lower(box)
+        c.tag_bind(tag, "<Enter>", lambda e: (c.itemconfigure(box, fill=HOVER), c.configure(cursor="hand2")))
+        c.tag_bind(tag, "<Leave>", lambda e: (c.itemconfigure(box, fill=PANEL), c.configure(cursor="")))
+        c.tag_bind(tag, "<Button-1>", lambda e: action())
+
+    def mod_row(self, i, m, on, y, F, W, pad, k, acc, acc2):
+        c = self.c
+        tag = "mod%d" % i
+        x = pad + 12 * k
+        text = m["text"] if len(m["text"]) <= 54 else m["text"][:52] + "…"
+        if not m["stat"]:
+            t = c.create_text(x + 20 * k, y + 3 * k, anchor="nw", text=text + "  (not searchable)", font=F["row"],
+                              fill=DIM, width=W - 2 * pad - 40 * k)
+            return c.bbox(t)[3] + 4 * k
+        s = 12 * k
+        c.create_polygon(rounded(x, y + 4 * k, x + s, y + 4 * k + s, 3 * k), smooth=True, tags=(tag,),
+                               fill=acc if on else PANEL, outline=acc if on else DIM)
+        if on:
+            c.create_line(x + 3 * k, y + 4 * k + s * .55, x + s * .42, y + 4 * k + s * .8, x + s - 2.5 * k,
+                          y + 4 * k + s * .25, fill=BG, width=max(2, round(1.8 * k)), tags=(tag,))
+        t = c.create_text(x + 20 * k, y + 3 * k, anchor="nw", text=text, font=F["row"], fill=FG if on else DIM,
+                          width=W - 2 * pad - 90 * k, tags=(tag,))
+        if m.get("kind", "explicit") != "explicit":
+            c.create_text(W - pad - 12 * k, y + 5 * k, anchor="ne", text=m["kind"], font=F["tiny"], fill=acc2,
+                          tags=(tag,))
+        y1 = c.bbox(t)[3] + 4 * k
+        self.row_box(tag, y, y1, W, pad, k, lambda: self.flip(i))
+        return y1
+
+    def listing_row(self, n, x, link, y, F, W, pad, k, acc2):
+        c = self.c
+        tag = "listing%d" % n
         if x["ex"] is None:
             price = x["price"]
         else:
             price = "%.1f ex" % x["ex"] if x["ex"] < 100 else "%d ex" % x["ex"]
-        self.label(row, price, FG, 9, HEAD, True, side="left", fill=None)
+        p = c.create_text(pad + 12 * k, y + 3 * k, anchor="nw", text=price, font=F["rowb"], fill=FG, tags=(tag,))
         if x["ex"] is not None and not x["price"].endswith("exalted"):
-            self.label(row, "  " + x["price"], DIM, 8, side="left", fill=None)
-        self.label(row, x["seller"][:18] + ("   " + x["when"] if x["when"] else ""), DIM, 8, side="right", fill=None)
+            c.create_text(c.bbox(p)[2] + 8 * k, y + 4 * k, anchor="nw", text=x["price"], font=F["tiny"], fill=DIM,
+                          tags=(tag,))
+        c.create_text(W - pad - 12 * k, y + 4 * k, anchor="ne", tags=(tag,), font=F["tiny"], fill=DIM,
+                      text=x["seller"][:18] + ("   " + x["when"] if x["when"] else ""))
+        y1 = c.bbox(p)[3] + 4 * k
         if link:
-            self.clickable(row, lambda: webbrowser.open(link))
+            self.row_box(tag, y, y1, W, pad, k, lambda: webbrowser.open(link))
+        return y1
 
-    # ------------------------------------------------------------ placing, hiding
-    def place(self, keep_open=False):
-        self.top.update_idletasks()
-        self.top.attributes("-alpha", float(self.settings.get("opacity", 96)) / 100)  # layered windows need it
-        self.win.catch_clicks(self.top.winfo_id())     # after alpha: Tk resets the style when setting it
-        w, h = self.top.winfo_reqwidth(), self.top.winfo_reqheight()
-        sw, sh = self.top.winfo_screenwidth(), self.top.winfo_screenheight()
-        if not self.visible:                           # first showing: beside the cursor (the game's tooltip is on it)
-            x, y = self.win.cursor() or (100, 100)
-            x = x + 28 if x + 28 + w < sw else x - w - 28
-            y = y - 60
-            self.top.deiconify()
-            self.visible = True
-        else:                                          # already up (a mod was ticked): stay put
-            x, y = self.top.winfo_rootx(), self.top.winfo_rooty()
-        self.win.move(self.top.winfo_id(), x, min(max(y, 0), sh - h - 40))
+    # ------------------------------------------------------------------ motion
+    def resize(self, W, H):
+        """New content: glide to the new height (or take it at once while hidden)."""
+        self.c.configure(width=W, height=H)
+        if not self.mapped:
+            self.size = (W, H)
+            self.top.geometry("%dx%d" % (W, H))
+            return
+        sh = self.top.winfo_screenheight()
+        x, y = self.pos
+        y1 = min(max(y, 0), sh - H - 40)
+        self.glide = (time.perf_counter(), self.size[1], H, y, y1, W, GLIDE)
+        self.animate()
+
+    def appear(self, keep_open=False):
         stay = 30 if keep_open else float(self.settings.get("popup_seconds", 3))
         self.hide_at = time.monotonic() + stay
+        if not self.mapped:                        # first showing: beside the cursor (the game's tooltip is on it)
+            W, H = self.size
+            sw, sh = self.top.winfo_screenwidth(), self.top.winfo_screenheight()
+            cx, cy = self.win.cursor() or (100, 100)
+            x = cx + 28 if cx + 28 + W < sw else cx - W - 28
+            y = min(max(cy - 60, 0), sh - H - 40)
+            self.top.update_idletasks()
+            self.win.catch_clicks(self.top.winfo_id())   # clicks land, focus stays with the game
+            self.win.set_layered(self.top.winfo_id(), 0, KEY)
+            self.top.deiconify()
+            self.mapped = True
+            self.pos = (x, y + 10)
+            self.top.geometry("%dx%d+%d+%d" % (W, H, x, y + 10))
+            self.glide = (time.perf_counter(), H, H, y + 10, y, W, FADE_IN * 1.4)   # a short slide up
+        self.visible = True
+        self.fade_to(float(self.settings.get("opacity", 96)) / 100)
 
     def hide(self):
         self.visible = False
-        self.top.withdraw()
+        self.fade_to(0.0)
+
+    def fade_to(self, target):
+        secs = FADE_IN if target > self.alpha else FADE_OUT
+        self.fade = (time.perf_counter(), self.alpha, target, secs)
+        self.animate()
+
+    def animate(self):
+        if not self.animating:
+            self.animating = True
+            self.top.after(15, self._frame)
+
+    def _frame(self):
+        """One frame (about 60 a second) of whatever is moving: fade, slide/height glide, spinner."""
+        now, busy = time.perf_counter(), False
+        hwnd = self.top.winfo_id()
+        if self.fade:
+            t0, a0, a1, secs = self.fade
+            p = min(1.0, (now - t0) / secs)
+            self.alpha = a1 if p >= 1 else a0 + (a1 - a0) * smooth(p)
+            self.win.set_layered(hwnd, self.alpha, KEY)
+            if p >= 1:
+                self.fade = None
+                if self.alpha <= 0.001 and not self.visible:
+                    self.top.withdraw()
+                    self.mapped = False
+            busy = busy or p < 1
+        if self.glide:
+            t0, h0, h1, y0, y1, W, secs = self.glide
+            p = min(1.0, (now - t0) / secs)
+            e = smooth(p)
+            h, y = round(h0 + (h1 - h0) * e), round(y0 + (y1 - y0) * e)
+            self.top.geometry("%dx%d+%d+%d" % (W, h, self.pos[0], y))
+            self.c.coords("shape", *rounded(0.5, 0.5, W - 1.5, h - 1.5, self.radius))
+            self.size, self.pos = (W, h), (self.pos[0], y)
+            if p >= 1:
+                self.glide = None
+                self.c.coords("shape", *rounded(0.5, 0.5, W - 1.5, h1 - 1.5, self.radius))
+            busy = busy or p < 1
+        if self.spin and self.mapped:
+            item, angle = self.spin
+            angle = (angle - 9) % 360
+            self.c.itemconfigure(item, start=angle)
+            self.spin = (item, angle)
+            busy = True
+        if busy:
+            self.top.after(15, self._frame)
+        else:
+            self.animating = False
 
     def _tick(self):
         """Hide when the time is up, unless the mouse is on the pop-up."""
-        if self.visible:
+        if self.visible and self.mapped:
             pos = self.win.cursor()
-            x0, y0 = self.top.winfo_rootx(), self.top.winfo_rooty()
-            inside = bool(pos) and x0 <= pos[0] < x0 + self.top.winfo_width() and \
-                y0 <= pos[1] < y0 + self.top.winfo_height()
-            if inside:
+            (x0, y0), (w, h) = self.pos, self.size
+            if pos and x0 <= pos[0] < x0 + w and y0 <= pos[1] < y0 + h:
                 self.hide_at = max(self.hide_at, time.monotonic() + GRACE)
             elif time.monotonic() > self.hide_at:
                 self.hide()
@@ -220,14 +398,15 @@ class Settings:
             self.top.resizable(False, False)
             self.top.protocol("WM_DELETE_WINDOW", self.close)
             self.top.bind("<Escape>", lambda e: self.close())
+            self.top.withdraw()
             self.top.update_idletasks()
             self.app.win.dark_title(self.top.winfo_id())
         self.draw()
-        self.top.deiconify()
         self.top.update_idletasks()
         w, h = self.top.winfo_reqwidth(), self.top.winfo_reqheight()
         self.top.geometry("+%d+%d" % ((self.top.winfo_screenwidth() - w) // 2,
                                       (self.top.winfo_screenheight() - h) // 3))
+        self.top.deiconify()
         self.top.lift()
         self.top.focus_force()
 
@@ -239,58 +418,87 @@ class Settings:
     def draw(self):
         for child in self.top.winfo_children():
             child.destroy()
-        s, acc = self.app.settings, accent(self.app.settings)
-        head = tk.Frame(self.top, bg=BG, padx=20, pady=14)
+        s = self.app.settings
+        acc, acc2 = accent(s)
+        self.app.win.window_colors(self.top.winfo_id(), BG, acc)
+        head = tk.Frame(self.top, bg=BG, padx=22, pady=16)
         head.pack(fill="x")
-        tk.Label(head, text=APP_NAME, bg=BG, fg=FG, font=(HEAD, 15, "bold")).pack(anchor="w")
-        tk.Label(head, text="Changes apply at once. Esc or Ctrl+Space closes this window.", bg=BG, fg=DIM,
+        logo = tk.Canvas(head, width=34, height=34, bg=BG, highlightthickness=0)
+        logo.create_polygon(hexagon(17, 17, 15), outline=acc, fill="", width=2)
+        logo.create_polygon(hexagon(17, 17, 5.5), outline="", fill=acc)
+        logo.pack(side="left", padx=(0, 12))
+        titles = tk.Frame(head, bg=BG)
+        titles.pack(side="left")
+        tk.Label(titles, text=APP_NAME.upper(), bg=BG, fg=FG, font=(HEAD, 14, "bold")).pack(anchor="w")
+        tk.Label(titles, text="Changes apply at once  ·  Esc or Ctrl+Space closes", bg=BG, fg=DIM,
                  font=(TEXT, 9)).pack(anchor="w")
-        tk.Frame(self.top, bg=acc, height=2).pack(fill="x")
-        body = tk.Frame(self.top, bg=BG, padx=20, pady=6)
+        body = tk.Frame(self.top, bg=BG, padx=22)
         body.pack(fill="both")
         leagues = self.app.leagues or [self.app.league or "Standard"]
-        self.choice(body, "League", "Prices are checked in this league's market.",
-                    [(lg, lg) for lg in leagues], self.app.league, self.app.set_league)
-        self.choice(body, "Worth selling from", "Below this the verdict says vendor it.",
-                    [(v, "%g ex" % v) for v in (1, 3, 5, 10, 25, 50)], float(s.get("sell_threshold_ex", 3)),
-                    lambda v: self.app.set_setting("sell_threshold_ex", v))
-        self.choice(body, "Match rolls", "How close a listing's mod rolls must be to yours.",
-                    [(v, "%d%%" % v) for v in (60, 70, 80, 90, 100)], int(s.get("roll_percent", 80)),
-                    lambda v: self.app.set_setting("roll_percent", v))
-        self.choice(body, "Listings shown", "The cheapest listings under the price.",
-                    [(v, "Off" if v == 0 else str(v)) for v in (0, 3, 5, 8)], int(s.get("listings", 5)),
-                    lambda v: self.app.set_setting("listings", v))
-        self.choice(body, "Pop-up stays", "It stays longer while the mouse is on it.",
-                    [(v, "%g s" % v) for v in (2, 3, 5, 8)], float(s.get("popup_seconds", 3)),
-                    lambda v: self.app.set_setting("popup_seconds", v))
-        self.choice(body, "Colour", None, [(n, n) for n in THEMES], s.get("theme", "Teal"),
-                    lambda v: self.app.set_setting("theme", v), colours=True)
-        self.choice(body, "Size", None, [(v, "%d%%" % v) for v in (90, 100, 115, 130)], int(s.get("scale", 100)),
-                    lambda v: self.app.set_setting("scale", v))
-        self.choice(body, "Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
-                    lambda v: self.app.set_setting("opacity", v))
-        foot = tk.Frame(self.top, bg=BG, padx=20, pady=12)
+        self.group(body, "Market", [
+            ("League", "Prices are checked in this league's market.", [(lg, lg) for lg in leagues],
+             self.app.league, self.app.set_league),
+            ("Worth selling from", "Below this the verdict says vendor it.",
+             [(v, "%g ex" % v) for v in (1, 3, 5, 10, 25, 50)], float(s.get("sell_threshold_ex", 3)),
+             lambda v: self.app.set_setting("sell_threshold_ex", v)),
+            ("Match rolls", "How close a listing's mod rolls must be to yours.",
+             [(v, "%d%%" % v) for v in (60, 70, 80, 90, 100)], int(s.get("roll_percent", 80)),
+             lambda v: self.app.set_setting("roll_percent", v)),
+        ], acc)
+        self.group(body, "Pop-up", [
+            ("Listings shown", None, [(v, "Off" if v == 0 else str(v)) for v in (0, 3, 5, 8)],
+             int(s.get("listings", 5)), lambda v: self.app.set_setting("listings", v)),
+            ("Stays for", "Longer while the mouse is on it.", [(v, "%g s" % v) for v in (2, 3, 5, 8)],
+             float(s.get("popup_seconds", 3)), lambda v: self.app.set_setting("popup_seconds", v)),
+            ("Size", None, [(v, "%d%%" % v) for v in (90, 100, 115, 130)], int(s.get("scale", 100)),
+             lambda v: self.app.set_setting("scale", v)),
+            ("Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
+             lambda v: self.app.set_setting("opacity", v)),
+        ], acc)
+        self.group(body, "Colour", [("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"),
+                                     self.set_theme)], acc, colours=True)
+        foot = tk.Frame(self.top, bg=BG, padx=22, pady=14)
         foot.pack(fill="x")
-        tk.Label(foot, text=f"Version {VERSION}. {NOTICE}", bg=BG, fg=DIM, font=(TEXT, 8), wraplength=460,
+        tk.Label(foot, text=f"Version {VERSION}  ·  {NOTICE}", bg=BG, fg=DIM, font=(TEXT, 8), wraplength=480,
                  justify="left").pack(anchor="w")
 
-    def choice(self, parent, title, hint, options, current, apply, colours=False):
-        box = tk.Frame(parent, bg=BG, pady=7)
+    def set_theme(self, name):
+        self.app.set_setting("theme", name)
+        self.draw()                                    # every accent changes: draw it all again
+
+    def group(self, parent, title, rows, acc, colours=False):
+        tk.Label(parent, text=title.upper(), bg=BG, fg=acc, font=(HEAD, 8, "bold")).pack(anchor="w", pady=(10, 4))
+        box = tk.Frame(parent, bg=PANEL, padx=14, pady=6, highlightthickness=1, highlightbackground=LINE)
         box.pack(fill="x")
-        tk.Label(box, text=title.upper(), bg=BG, fg=FG2, font=(HEAD, 8, "bold")).pack(anchor="w")
+        for name, hint, options, current, apply in rows:
+            self.choice(box, name, hint, options, current, apply, acc, colours)
+
+    def choice(self, parent, title, hint, options, current, apply, acc, colours=False):
+        box = tk.Frame(parent, bg=PANEL, pady=6)
+        box.pack(fill="x")
+        tk.Label(box, text=title, bg=PANEL, fg=FG, font=(HEAD, 10, "bold")).pack(anchor="w")
         if hint:
-            tk.Label(box, text=hint, bg=BG, fg=DIM, font=(TEXT, 8)).pack(anchor="w")
-        row = tk.Frame(box, bg=BG, pady=4)
+            tk.Label(box, text=hint, bg=PANEL, fg=DIM, font=(TEXT, 8)).pack(anchor="w")
+        row = tk.Frame(box, bg=PANEL, pady=5)
         row.pack(anchor="w")
-        acc = accent(self.app.settings)
+        chips = []
+
+        def paint(selected):
+            for value, chip in chips:
+                on = value == selected
+                colour = THEMES[value][0] if colours else acc
+                chip.configure(bg=colour if on else BG, fg=BG if on else (colour if colours else FG2),
+                               font=(HEAD, 9, "bold" if on else "normal"))
+
         for value, text in options:
-            on = value == current
-            colour = THEMES[value][0] if colours else acc
-            chip = tk.Label(row, text=text, bg=colour if on else BG2, fg=BG if on else (colour if colours else FG2),
-                            font=(HEAD, 9, "bold" if on else "normal"), padx=10, pady=4, cursor="hand2")
+            chip = tk.Label(row, text=text, padx=11, pady=4, cursor="hand2", highlightthickness=1,
+                            highlightbackground=LINE)
             chip.pack(side="left", padx=(0, 6))
+            chips.append((value, chip))
 
             def pick(e, v=value):
                 apply(v)
-                self.draw()
+                if not colours:
+                    paint(v)                           # only this row changes: repaint it in place
             chip.bind("<Button-1>", pick)
+        paint(current)
