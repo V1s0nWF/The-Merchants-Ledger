@@ -1,33 +1,33 @@
 {
  "files": {
-  "appraiser/__init__.py": "32f76f02100b60af1b53fb2a1d4c0a984e0b15b682746062274cc6e966921e50",
-  "appraiser/appraise.py": "3eda94ccd8516819fea534162ba7ae319203943445ad8789fc115d5912e45b5e",
+  "appraiser/__init__.py": "7895091af56e220803d7fc4e2c6394f987a12dafdd2a0a6bbb22abc7d90ea5e9",
+  "appraiser/appraise.py": "2104702ba91da8a02ee58454fc57f084116a3d18b5e6dd70372170c27b86c3d3",
   "appraiser/ed25519.py": "b262eddbbfd7d01815cc9e65dae087078102d15f8a791415b79c89695eab9d6a",
-  "appraiser/items.py": "68586b4f9352ce9a68b773e96d3e52afed53181846acfad70bd5d2b0243b3add",
+  "appraiser/items.py": "520fe93b86b099324aa769642c0231be766e677bee555ca2a13f6e4b78d59724",
+  "appraiser/market.py": "f5afb71915aecd314774f945dc064bd71547abe0571dfdc277b1083eaa5ef8e1",
+  "appraiser/model.py": "714b3d41defa797a3eefa83d2136318f5c7d727fc5907aa04abeb744da38aa47",
   "appraiser/net.py": "b9e1b7b5b6d20ff4becc5ff264c786bf0f43bcd479d988598e6f239350055ccf",
   "appraiser/scout.py": "4a018be254b2e621229f73dffe3ab11efd915cf0c551158cd717fd6ffed98642",
   "appraiser/store.py": "b28550a3497c134f9472268df7963a5d30d2ae759a4cdbf6de0dc8b117f8dbed",
   "appraiser/tiers_data.py": "70fdd9f7dcf74797914b525ec291a1adf18d868c36fa21b76de81c3b9624d6c4",
-  "appraiser/trade.py": "61227ce0ad3ef8fe61fb70c6c93596664c4bfebcd6469ed81999acec4478942f",
+  "appraiser/trade.py": "219d5f31b858ec46112f6eef140279d5782c008349df77d672292ed26750e39d",
   "appraiser/tray.py": "faf7b199754baa0f347c0c60bbb30031d39c104ad68c65045a42039895b4e634",
-  "appraiser/ui.py": "10f3978bcbba699e42d768cb5fb42b8906cad918cf28b854365697a617aa9096",
+  "appraiser/ui.py": "c9db2004cef5566b3415925f166dee8ea65bb687ab9e9896365300858f53fdc6",
   "appraiser/updater.py": "3b7d05407deb25dbef1fee7dec98993551520fb420a359ccd7499bb6d11df324",
-  "appraiser/values.py": "34759d58e1dcd26f2795e4760aac6b5e465dc40e57b20c92c21ccf9882421b2f",
+  "appraiser/values.py": "10f91e734238f2973d825b5af8e8e66bf94a0e11556c8b77a5d1e5af86ba7be8",
   "appraiser/winapi.py": "01bba094a582f5010adc80af01bc17158c14cbf9458133491a81a849982f736a",
   "assets/appraiser.ico": "5c855e5a9ff908e2b567cc5e2d40264004d9659251f195bde67b51a5f5c3c615",
   "launcher.py": "4edf51dbeaf7528e107d3b513aa9f0030a6b0faaed7dd35ff365a41f2df8bd93",
-  "poe2_appraiser.py": "dbd4aa6bb6e8fcfefc31dd4d64cf403144f70d01a95a9863757d58832efde6b9",
+  "poe2_appraiser.py": "455de6531f7df6403d55dd2261bdc9e7cbf43266dc27794c8b64ef09194670fd",
   "update.json": "f86ec39143ecd9a82c44739a6d9463282287b84f4ce87ce6dd63ccda281c257f"
  },
  "notes": [
-  "Mod tiers count: each mod shows its tier (hover for 'tier X of Y'), and the mods buyers want for each slot are picked to search on, low tiers and junk left out. Ctrl+Alt+C gives the exact tiers.",
-  "No more waiting minutes for the trade site's limit: searches are spaced out a few seconds as you near it, with a countdown, and run by themselves.",
-  "The item's own DPS or armour, evasion and energy shield show in bold under its name.",
-  "Truer prices: armour and physical DPS are compared at 20% quality like the trade site does, two or more resistances are searched as one total, and accuracy, crit and attack speed on gear match the right stat.",
-  "Waystones are priced on their tier, item rarity, pack size and drop chance.",
-  "The tick boxes stay still while searching, and ticking waits 1.5 s (or your setting) so several ticks cost one search.",
-  "Tiers for jewels, flasks and charms, and many fixes."
+  "A market model: every price check saves the listings it sees on your PC, and the app learns what each mod and pair of mods is worth per item class. It shows what items like yours typically ask, and prices an item when nothing like it is listed (after about 40 listings of a class).",
+  "No more 10-minute trade lockouts: the trade site also blocks about the 11th search in 10 minutes, which it doesn't announce. The app now stays under that, with a countdown of up to 2 minutes, and learns a tighter limit if the site ever refuses it.",
+  "Updated for 1.0: the mods buyers want per slot (trap, melee, minion and attack skill levels, mana on kill jewels, chaos resistance, armour applying to elemental damage on boots), checked against real listings.",
+  "Sanctified, Twice Corrupted, Vaal-cultivated and unrevealed-mod items are recognised, shown as badges and compared only with items like them.",
+  "Fixes and polish."
  ],
- "published": "2026-12-16T07:56:18+00:00",
- "version": "0.3.0"
+ "published": "2026-12-16T22:23:33+00:00",
+ "version": "0.4.0"
 }

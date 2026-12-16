@@ -160,8 +160,13 @@ class App:
                     if not self.scout.items:  # the very first start: nothing saved yet, so wait for it once
                         self.ui.put(("checking", (item, "Loading market prices: first start only, about a minute...")))
                         self.scout.refresh(self.league or "Standard")
-                    # while the trade site's limit makes this search wait, the pop-up counts down
-                    trade.LIMITER.on_wait = (threading.get_ident(), lambda s, it=item: self.ui.put(("wait", (it, s))))
+                    # while the trade site's limit makes this search wait, the pop-up counts down; a newer request
+                    # (another copy, another tick) takes its place instead of spending a search after it
+                    def waiting(seconds, it=item):
+                        if not self.jobs.empty():
+                            raise trade.Superseded()
+                        self.ui.put(("wait", (it, seconds)))
+                    trade.LIMITER.on_wait = (threading.get_ident(), waiting)
                     result = appraise.appraise(item, self.league, self.scout, self.settings, chosen, live=live,
                                                bounds=bounds)
                     self.cache[key] = (time.monotonic(), result)
@@ -169,6 +174,8 @@ class App:
                         del self.cache[old]
                 self.last_link = result["link"] or self.last_link
                 self.ui.put(("result", (text, chosen, result)))
+            except trade.Superseded:
+                continue
             except Exception as e:
                 store.log_error("price check failed", e)
                 self.ui.put(("failed", item))

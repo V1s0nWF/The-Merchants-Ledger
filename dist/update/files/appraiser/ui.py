@@ -247,9 +247,11 @@ class Popup:
         if totals:                                     # the item's own DPS / defences, as the game shows them
             t = c.create_text(tx, y + 3 * k, anchor="nw", text=totals, font=F["rowb"], fill=FG, width=inner)
             y = c.bbox(t)[3]
-        flags = (("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
-                 ("unid", "UNIDENTIFIED", WARN))
+        flags = (("corrupted", "TWICE CORRUPTED" if item.get("twice_corrupted") else "CORRUPTED", BAD),
+                 ("sanctified", "SANCTIFIED", acc2), ("mutated", "VAAL", BAD), ("fractured", "FRACTURED", acc2),
+                 ("mirrored", "MIRRORED", FG2), ("unid", "UNIDENTIFIED", WARN))
         badges = [(label, col) for flag, label, col in flags if item.get(flag)]
+        badges += [("%d UNREVEALED" % item["veiled"], WARN)] if item.get("veiled") else []
         badges += [("%d%% QUALITY" % item["quality"], FG2)] if item["quality"] else []
         if badges:
             y = self.badges(tx, y + 5 * k, badges, F, k)
@@ -364,7 +366,8 @@ class Popup:
                 self.hover(live, acc, acc2)
                 c.tag_bind("live", "<Button-1>", lambda e: (self.busy("Checking live listings..."), self.on_live()))
                 y = c.bbox(live)[3] + 4 * k
-            source = {"trade": "live listings", "poe2scout": "poe2scout", "history": "poe2scout history"}.get(
+            source = {"trade": "live listings", "poe2scout": "poe2scout", "history": "poe2scout history",
+                      "model": "market model"}.get(
                 r["source"])
             t = c.create_text(pad, y, anchor="nw", text=r["league"] + ("  ·  " + source if source else ""),
                               font=F["tiny"], fill=DIM)
