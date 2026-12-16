@@ -214,7 +214,7 @@ class Catalog:
         nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
         value = sum(nums) / len(nums) if nums else None     # "Adds 5 to 9" searches on the average, as the site does
         key = re.sub(r"\+?-?\d+(?:\.\d+)?", "#", text).lower().strip()
-        tries = [(key, 1)]
+        tries = [(key, 1)] + ([(key[:-1], 1)] if key.endswith("s") else [])   # "Has 2 Charm Slots": site says Slot
         for a, b in (("reduced", "increased"), ("less", "more")):
             if a in key:
                 tries.append((key.replace(a, b), -1))
