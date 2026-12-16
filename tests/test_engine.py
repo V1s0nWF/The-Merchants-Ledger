@@ -412,6 +412,19 @@ class Engine(unittest.TestCase):
         self.assertLess(out["value"], 64 * 2)
         self.assertIn("Estimated from 60 boots listings", " ".join(out["lines"]))
 
+    def test_themes_and_changelog(self):
+        import appraiser
+        from appraiser import ui
+        self.assertEqual(appraiser.CHANGELOG[0][0], appraiser.VERSION)     # the log's top entry is this version
+        self.assertIs(appraiser.WHATS_NEW, appraiser.CHANGELOG[0][2])
+        self.assertEqual(ui.theme_name({"theme": "Teal"}), "Wraeclast Night")   # a choice saved before 0.5
+        self.assertEqual(ui.theme_name({"theme": "Nope"}), ui.DEFAULT_THEME)
+        for name, t in ui.THEMES.items():
+            acc, acc2 = ui.accent({"theme": name})
+            self.assertEqual((ui.BG, ui.VERDICT["market"], acc), (t["bg"], t["good"], t["acc"]))
+            self.assertEqual(set(t), set(ui.THEMES[ui.DEFAULT_THEME]))          # every scheme sets every colour
+        ui.accent({})
+
     def test_money_reads_naturally(self):
         self.assertEqual([appraise.fmt(n) for n in (1.0, 2.5, 0.5, 0.35, 12.4, 155.2)],
                          ["1", "2.5", "0.5", "0.35", "12", "155"])

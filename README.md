@@ -52,7 +52,11 @@ In the pop-up:
 
 **Ctrl+Space** in the game (or Settings in the tray menu) opens the settings: your **recent checks** (click one to
 open its search), league, "worth selling" price, how closely rolls must match, how many listings to show, how long
-the pop-up stays, colour, size, opacity and **Start with Windows**.
+the pop-up stays, size, opacity, **Start with Windows**, and the **update log** (every version's changes). Five
+**themes**, each a whole colour scheme made to fit together: Vaal Gold (warm black and bronze, like the game's stash
+and tooltips), Kalguur Ember, Azmeri Verdant, Wraeclast Night and Ezomyte Ash. The **Ornate** frame adds gold-trim
+borders with gem studs, a rarity-tinted header, gem separators and serif titles, in the spirit of PoE2's own screens
+(drawn by the app, not taken from the game); **Clean** keeps it plain.
 Updates are signed and install themselves at the next start.
 
 ## Fair play

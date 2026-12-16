@@ -11,7 +11,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
 
-from . import APP_NAME, NOTICE, VERSION
+from . import APP_NAME, CHANGELOG, NOTICE, VERSION
 from .appraise import fmt
 from . import values
 from .trade import fmt_num, value_band
@@ -68,20 +68,67 @@ def chip_label(m):
     return CHIP.get(key, key + " %s") % fmt_num(value)
 
 
-BG, PANEL, HOVER, FG, FG2, DIM, LINE ="#0b0f15", "#101722", "#18222f", "#e8edf3", "#a9b4c2", "#6f7c8c", "#1f2833"
-GOOD, WARN, BAD = "#5fd38d", "#f2b84b", "#f2647a"
-THEMES = {"Teal": ("#4fd1c5", "#e6c27a"), "Gold": ("#e3b95b", "#f4ecd8"), "Violet": ("#a78bfa", "#f0abfc"),
-          "Ember": ("#f06b47", "#d9c27a"), "Azure": ("#43b8ff", "#b6f0ff")}
-RARITY = {"Unique": "#d98a4b", "Rare": "#e8d36a", "Magic": "#8f9bff", "Gem": "#3cc2b6", "Currency": "#c9b98f"}
-VERDICT = {"market": GOOD, "vendor": BAD, "keep": WARN, "unknown": DIM}
-HEAD, TEXT = "Bahnschrift", "Segoe UI"
+# Colour schemes. Each is one family: background, panels, lines and text share the hue, the accent and its brighter
+# partner sit in it, and even sell / vendor / keep are toned to match, so nothing fights the background (the old
+# accents were laid over one fixed blue). Inspired by PoE2's own screens: warm near-black bodies, bronze and gold
+# trim on the stash and tooltips, muted earthy colour with one bright accent.
+THEMES = {
+    "Vaal Gold": dict(bg="#0e0c09", panel="#16130e", hover="#211b13", fg="#ede4d1", fg2="#bcae93", dim="#7d715d",
+                      line="#2e2619", acc="#c9a35b", acc2="#e9d08f", good="#93c06c", warn="#dba548", bad="#cc5a4c"),
+    "Kalguur Ember": dict(bg="#100b09", panel="#18110e", hover="#231915", fg="#f1e3d6", fg2="#c5aa99",
+                          dim="#83695c", line="#35241d", acc="#d97a3f", acc2="#f2b57d", good="#9cc070",
+                          warn="#e2a84c", bad="#d95b4b"),
+    "Azmeri Verdant": dict(bg="#0a0e0c", panel="#101612", hover="#18211b", fg="#e4ede5", fg2="#aabdae",
+                           dim="#6d8072", line="#202b25", acc="#74c29d", acc2="#cfdca4", good="#84d092",
+                           warn="#d9b55c", bad="#d2685c"),
+    "Wraeclast Night": dict(bg="#0b0f15", panel="#101722", hover="#18222f", fg="#e8edf3", fg2="#a9b4c2",
+                            dim="#6f7c8c", line="#1f2833", acc="#62b6c8", acc2="#cdbd8e", good="#5fc98d",
+                            warn="#e2b65a", bad="#e06a7a"),
+    "Ezomyte Ash": dict(bg="#0d0d0e", panel="#151517", hover="#1e1e21", fg="#ebebeb", fg2="#b2b2b6", dim="#75757a",
+                        line="#2b2b2f", acc="#aab6c9", acc2="#dcd5c6", good="#8ec59c", warn="#d6b066", bad="#d26d6d"),
+}
+THEME_NOTES = {"Vaal Gold": "Vaal Gold: warm black and bronze, like the stash and tooltips.",
+               "Kalguur Ember": "Kalguur Ember: forge-dark umber with ember orange.",
+               "Azmeri Verdant": "Azmeri Verdant: deep forest green with jade and moss gold.",
+               "Wraeclast Night": "Wraeclast Night: cold slate with muted teal and brass.",
+               "Ezomyte Ash": "Ezomyte Ash: plain graphite with steel and bone."}
+DEFAULT_THEME = "Vaal Gold"
+OLD_THEMES = {"Teal": "Wraeclast Night", "Gold": "Vaal Gold", "Ember": "Kalguur Ember", "Violet": "Wraeclast Night",
+              "Azure": "Ezomyte Ash"}                  # names before 0.5: a saved choice keeps a close match
+# Item rarities keep the game's own meaning (and close to its colours) in every theme
+RARITY = {"Unique": "#d4884b", "Rare": "#e8d36a", "Magic": "#8f9bff", "Gem": "#3cc2b6", "Currency": "#c9b98f"}
+VERDICT = {}
+HEAD, TEXT, SERIF = "Bahnschrift", "Segoe UI", "Palatino Linotype"   # Palatino: Windows' closest to PoE's Fontin
 KEY = "#010203"            # painted in this colour = see-through: the rounded corners
 FADE_IN, FADE_OUT, GLIDE = 0.16, 0.28, 0.16   # seconds: appear quickly, leave gently
 GRACE = 0.7                # seconds the pop-up stays after the mouse leaves it
 
 
+def theme_name(settings):
+    name = settings.get("theme") or DEFAULT_THEME
+    name = OLD_THEMES.get(name, name)
+    return name if name in THEMES else DEFAULT_THEME
+
+
 def accent(settings):
-    return THEMES.get(settings.get("theme"), THEMES["Teal"])
+    """Switch every colour to the chosen scheme (module-wide: the pop-up and settings draw from these), and return
+    its (accent, bright accent)."""
+    t = THEMES[theme_name(settings)]
+    globals().update(BG=t["bg"], PANEL=t["panel"], HOVER=t["hover"], FG=t["fg"], FG2=t["fg2"], DIM=t["dim"],
+                     LINE=t["line"], GOOD=t["good"], WARN=t["warn"], BAD=t["bad"])
+    VERDICT.update(market=t["good"], vendor=t["bad"], keep=t["warn"], unknown=t["dim"])
+    return t["acc"], t["acc2"]
+
+
+def ornate(settings):
+    return settings.get("frame", "Ornate") == "Ornate"
+
+
+def diamond(cx, cy, r):
+    return [cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy]
+
+
+accent({})                 # the default scheme until settings say otherwise
 
 
 def smooth(p):
@@ -125,6 +172,7 @@ class Popup:
         self.editing, self.entries, self.typed, self.notes, self.game = False, {}, {}, {}, None
         self.spin = None
         self.animating = self.ticking = self.compact = self.show_all = False
+        self.k = 1.0                                   # the size setting, as last drawn (the frame redraws with it)
 
     # ------------------------------------------------------------------ what it shows
     def show_checking(self, item, text="Checking prices...", failed=False):
@@ -236,6 +284,10 @@ class Popup:
 
         def f(family, size, bold=False):
             return (family, max(7, round(size * k)), "bold" if bold else "normal")
+        if ornate(self.settings):                      # the game's look: serif names, price and headings
+            return k, {"name": f(SERIF, 14, True), "value": f(SERIF, 21, True), "head": f(SERIF, 8, True),
+                       "text": f(TEXT, 9), "tiny": f(TEXT, 8), "row": f(TEXT, 9), "rowb": f(HEAD, 10, True),
+                       "tag": f(HEAD, 7, True)}
         return k, {"name": f(HEAD, 13, True), "value": f(HEAD, 20, True), "head": f(HEAD, 8, True),
                    "text": f(TEXT, 9), "tiny": f(TEXT, 8), "row": f(TEXT, 9), "rowb": f(HEAD, 10, True),
                    "tag": f(HEAD, 7, True)}
@@ -253,10 +305,16 @@ class Popup:
         inner = W - 2 * pad
         y = pad
 
-        # header: hexagon mark, name in its rarity colour, close
-        hx, hy = pad + 7 * k, y + 9 * k
-        c.create_polygon(hexagon(hx, hy, 7 * k), outline=acc, fill="", width=max(1, round(1.6 * k)))
-        c.create_polygon(hexagon(hx, hy, 2.6 * k), outline="", fill=acc)
+        # header: a mark (a cut gem when ornate, else a hexagon), the name in its rarity colour, close
+        fancy = ornate(self.settings)
+        hx, hy = pad + 7 * k, y + 10 * k
+        if fancy:
+            c.create_polygon(diamond(hx, hy, 8 * k), outline=acc, fill=blend(BG, acc, 0.12),
+                             width=max(1, round(1.3 * k)))
+            c.create_polygon(diamond(hx, hy, 3.6 * k), outline="", fill=acc2)
+        else:
+            c.create_polygon(hexagon(hx, hy, 7 * k), outline=acc, fill="", width=max(1, round(1.6 * k)))
+            c.create_polygon(hexagon(hx, hy, 2.6 * k), outline="", fill=acc)
         tx = pad + 24 * k
         name = c.create_text(tx, y, anchor="nw", text=item["name"] or item["base"], font=F["name"],
                              fill=RARITY.get(item["rarity"], FG), width=inner - 50 * k)
@@ -288,6 +346,13 @@ class Popup:
         if badges:
             y = self.badges(tx, y + 5 * k, badges, F, k)
         y += 12 * k
+        if fancy:            # the header as a plate faintly tinted by rarity, closed by a separator with a gem
+            sy = y - 3 * k
+            band = c.create_rectangle(5 * k, 5 * k, W - 5 * k, sy, outline="",
+                                      fill=blend(BG, RARITY.get(item["rarity"], acc), 0.07))
+            c.tag_lower(band)
+            self.separator(sy, W, pad, k, acc, acc2)
+            y += 9 * k
 
         # the price, big, the other currencies beside it, the verdict as a small badge at the right ("—" without a
         # price). Under it one line of fixed height: a search running or waiting, else what items like it ask (the
@@ -435,11 +500,29 @@ class Popup:
                 return self.draw(item, r, status, spinning, cap, compact=True)
             if rows:
                 return self.draw(item, r, status, spinning, len(rows) - 1, compact=True)
-        shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
-                                 tags=("shape",))
-        c.tag_lower(shape)
-        self.radius = 12 * k
+        self.k = k
+        self.frame(W, H)
         self.resize(W, H)
+
+    def frame(self, W, H):
+        """The outline at height H (redrawn as the height glides): a rounded panel with a 1-pixel accent border, or
+        (ornate) a nearly square double border, accent outside and a faint line inside, with a cut-gem stud on each
+        corner, like the trim on the game's stash and tooltips."""
+        c, k = self.c, self.k
+        acc, acc2 = accent(self.settings)
+        c.delete("frame")
+        if ornate(self.settings):
+            shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 4 * k), smooth=True, fill=BG, outline=acc,
+                                     tags=("frame",))
+            c.create_polygon(rounded(4 * k, 4 * k, W - 4 * k, H - 4 * k, 2 * k), smooth=True, fill="",
+                             outline=blend(BG, acc, 0.3), tags=("frame",))
+            for x, y in ((5 * k, 5 * k), (W - 5 * k, 5 * k), (5 * k, H - 5 * k), (W - 5 * k, H - 5 * k)):
+                c.create_polygon(diamond(x, y, 4.5 * k), fill=BG, outline=acc, tags=("frame",))
+                c.create_polygon(diamond(x, y, 1.8 * k), fill=acc2, outline="", tags=("frame",))
+        else:
+            shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
+                                     tags=("frame",))
+        c.tag_lower(shape)
 
     def prop_chips(self, x, y, chips, chosen, F, k, right):
         """The item's DPS / armour... as chips: lit when the search uses them, click to tick or untick. Returns the
@@ -476,8 +559,28 @@ class Popup:
             x, bottom = x1 + 12 * k, max(bottom, y1 + 2 * k)
         return bottom
 
+    def separator(self, y, W, pad, k, acc, acc2):
+        """A thin rule across the pop-up with a cut gem in the middle and a stud at each end."""
+        c, mid = self.c, W / 2
+        c.create_line(pad, y, mid - 7 * k, y, fill=blend(BG, acc, 0.45))
+        c.create_line(mid + 7 * k, y, W - pad, y, fill=blend(BG, acc, 0.45))
+        for x in (pad, W - pad):
+            c.create_polygon(diamond(x, y, 1.8 * k), fill=blend(BG, acc, 0.7), outline="")
+        c.create_polygon(diamond(mid, y, 4.2 * k), fill=BG, outline=acc)
+        c.create_polygon(diamond(mid, y, 1.8 * k), fill=acc2, outline="")
+
     def section(self, y, title, right, F, W, pad, k):
+        """A section title: plain small caps, or (ornate) a gem bullet and a rule running to the right edge."""
         c = self.c
+        if ornate(self.settings):
+            acc, _ = accent(self.settings)
+            c.create_polygon(diamond(pad + 4 * k, y + 6 * k, 3 * k), fill=acc, outline="")
+            t = c.create_text(pad + 12 * k, y, anchor="nw", text=title.upper(), font=F["head"], fill=FG2)
+            x0, y0, x1, y1 = c.bbox(t)
+            r = c.create_text(W - pad - 2 * k, y + 1 * k, anchor="ne", text=right, font=F["tiny"], fill=DIM)
+            end = (c.bbox(r)[0] - 8 * k) if right else W - pad
+            c.create_line(x1 + 8 * k, (y0 + y1) / 2, end, (y0 + y1) / 2, fill=LINE)
+            return y1 + 6 * k
         t = c.create_text(pad + 2 * k, y, anchor="nw", text=title.upper(), font=F["head"], fill=FG2)
         c.create_text(W - pad - 2 * k, y + 1 * k, anchor="ne", text=right, font=F["tiny"], fill=DIM)
         return c.bbox(t)[3] + 6 * k
@@ -703,11 +806,11 @@ class Popup:
             e = smooth(p)
             h, y = round(h0 + (h1 - h0) * e), round(y0 + (y1 - y0) * e)
             self.top.geometry("%dx%d+%d+%d" % (W, h, self.pos[0], y))
-            self.c.coords("shape", *rounded(0.5, 0.5, W - 1.5, h - 1.5, self.radius))
+            self.frame(W, h)
             self.size, self.pos = (W, h), (self.pos[0], y)
             if p >= 1:
                 self.glide = None
-                self.c.coords("shape", *rounded(0.5, 0.5, W - 1.5, h1 - 1.5, self.radius))
+                self.frame(W, h1)
             busy = busy or p < 1
         if self.spin and self.mapped:
             item, angle = self.spin
@@ -779,13 +882,19 @@ class Settings:
         self.app.win.window_colors(self.top.winfo_id(), BG, acc)
         head = tk.Frame(self.top, bg=BG, padx=22, pady=16)
         head.pack(fill="x")
+        fancy = ornate(s)
         logo = tk.Canvas(head, width=34, height=34, bg=BG, highlightthickness=0)
-        logo.create_polygon(hexagon(17, 17, 15), outline=acc, fill="", width=2)
-        logo.create_polygon(hexagon(17, 17, 5.5), outline="", fill=acc)
+        if fancy:                                      # the same cut gem as the pop-up's mark
+            logo.create_polygon(diamond(17, 17, 15), outline=acc, fill=blend(BG, acc, 0.12), width=2)
+            logo.create_polygon(diamond(17, 17, 6.5), outline="", fill=acc2)
+        else:
+            logo.create_polygon(hexagon(17, 17, 15), outline=acc, fill="", width=2)
+            logo.create_polygon(hexagon(17, 17, 5.5), outline="", fill=acc)
         logo.pack(side="left", padx=(0, 12))
         titles = tk.Frame(head, bg=BG)
         titles.pack(side="left")
-        tk.Label(titles, text=APP_NAME.upper(), bg=BG, fg=FG, font=(HEAD, 14, "bold")).pack(anchor="w")
+        tk.Label(titles, text=APP_NAME.upper(), bg=BG, fg=acc2 if fancy else FG,
+                 font=(SERIF if fancy else HEAD, 15 if fancy else 14, "bold")).pack(anchor="w")
         tk.Label(titles, text="Changes apply at once  ·  Esc or Ctrl+Space closes", bg=BG, fg=DIM,
                  font=(TEXT, 9)).pack(anchor="w")
         body = tk.Frame(self.top, bg=BG, padx=22)
@@ -795,15 +904,16 @@ class Settings:
         right.pack(side="left", fill="y", anchor="n")
         self.recent(left, acc)
         self.group(left, "Look", [
-            ("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"), self.set_theme, True),
+            ("Theme", THEME_NOTES[theme_name(s)], [(n, n.split()[0]) for n in THEMES], theme_name(s),
+             self.set_theme, True),
+            ("Frame", "Ornate: gold-trim borders and serif titles, like the game. Clean: plain.",
+             [("Ornate", "Ornate"), ("Clean", "Clean")], s.get("frame", "Ornate"), self.set_frame, True),
             ("Size", None, [(v, "%d%%" % v) for v in (90, 100, 115, 130)], int(s.get("scale", 100)),
              lambda v: self.app.set_setting("scale", v)),
             ("Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
              lambda v: self.app.set_setting("opacity", v)),
         ], acc)
-        self.group(left, "App", [("Start with Windows", "Starts in the tray when you sign in.",
-                                  [(True, "On"), (False, "Off")], self.app.starts_with_windows(),
-                                  self.app.set_start_with_windows)], acc)
+        self.changelog(left, acc, acc2)
         leagues = self.app.leagues or [self.app.league or "Standard"]
         self.group(right, "Market", [
             ("League", "Prices are checked in this league's market.", [(lg, lg) for lg in leagues],
@@ -824,6 +934,9 @@ class Settings:
              [(v, "%g s" % v) for v in (1, 1.5, 2, 3)], float(s.get("tick_wait", 1.5)),
              lambda v: self.app.set_setting("tick_wait", v)),
         ], acc)
+        self.group(right, "App", [("Start with Windows", "Starts in the tray when you sign in.",
+                                   [(True, "On"), (False, "Off")], self.app.starts_with_windows(),
+                                   self.app.set_start_with_windows)], acc)
         foot = tk.Frame(self.top, bg=BG, padx=22, pady=14)
         foot.pack(fill="x")
         tk.Label(foot, text=f"Version {VERSION}  ·  {NOTICE}", bg=BG, fg=DIM, font=(TEXT, 8), wraplength=900,
@@ -831,7 +944,7 @@ class Settings:
 
     def recent(self, parent, acc):
         """The last items checked, newest first: their value and verdict; click one to open its search."""
-        tk.Label(parent, text="RECENT CHECKS", bg=BG, fg=acc, font=(HEAD, 8, "bold")).pack(anchor="w", pady=(10, 4))
+        self.title(parent, "Recent checks", acc)
         box = tk.Frame(parent, bg=PANEL, padx=10, pady=6, highlightthickness=1, highlightbackground=LINE)
         box.pack(fill="x")
         if not self.app.recent:
@@ -857,10 +970,39 @@ class Settings:
 
     def set_theme(self, name):
         self.app.set_setting("theme", name)
-        self.draw()                                    # every accent changes: draw it all again
+        self.draw()                                    # every colour changes: draw it all again
+
+    def set_frame(self, name):
+        self.app.set_setting("frame", name)
+        self.draw()
+
+    def title(self, parent, text, acc):
+        """A group's title: small caps, with a gem in front when the frame is ornate."""
+        fancy = ornate(self.app.settings)
+        tk.Label(parent, text=("◆  " if fancy else "") + text.upper(), bg=BG, fg=acc,
+                 font=(SERIF if fancy else HEAD, 9 if fancy else 8, "bold")).pack(anchor="w", pady=(10, 4))
+
+    def changelog(self, parent, acc, acc2):
+        """Every version and what it changed, newest first (scroll for older ones)."""
+        self.title(parent, "Update log", acc)
+        box = tk.Frame(parent, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        box.pack(fill="x")
+        text = tk.Text(box, height=9, width=50, bg=PANEL, fg=FG2, bd=0, highlightthickness=0, wrap="word",
+                       padx=14, pady=8, font=(TEXT, 9), cursor="arrow", spacing1=2, spacing3=2)
+        text.tag_configure("version", foreground=acc, font=(SERIF if ornate(self.app.settings) else HEAD, 10, "bold"),
+                           spacing1=8)
+        text.tag_configure("date", foreground=DIM, font=(TEXT, 8))
+        text.tag_configure("note", lmargin1=8, lmargin2=20)
+        for version, date, notes in CHANGELOG:
+            text.insert("end", version + ("  ·  this version" if version == VERSION else ""), "version")
+            text.insert("end", "   " + date + "\n", "date")
+            for note in notes:
+                text.insert("end", "◆  " + note + "\n", "note")
+        text.configure(state="disabled")
+        text.pack(fill="both")
 
     def group(self, parent, title, rows, acc, colours=False):
-        tk.Label(parent, text=title.upper(), bg=BG, fg=acc, font=(HEAD, 8, "bold")).pack(anchor="w", pady=(10, 4))
+        self.title(parent, title, acc)
         box = tk.Frame(parent, bg=PANEL, padx=14, pady=6, highlightthickness=1, highlightbackground=LINE)
         box.pack(fill="x")
         for name, hint, options, current, apply, *own in rows:   # a 6th item: this row's chips are colours
@@ -879,9 +1021,14 @@ class Settings:
         def paint(selected):
             for value, chip in chips:
                 on = value == selected
-                colour = THEMES[value][0] if colours else acc
-                chip.configure(bg=colour if on else BG, fg=BG if on else (colour if colours else FG2),
-                               font=(HEAD, 9, "bold" if on else "normal"))
+                t = THEMES.get(value) if colours else None
+                if t:                                  # a theme's chip wears that theme's own colours
+                    chip.configure(bg=t["acc"] if on else t["panel"], fg=t["bg"] if on else t["acc"],
+                                   highlightbackground=t["acc2"] if on else t["line"],
+                                   font=(HEAD, 9, "bold" if on else "normal"))
+                else:
+                    chip.configure(bg=acc if on else BG, fg=BG if on else FG2,
+                                   font=(HEAD, 9, "bold" if on else "normal"))
 
         for value, text in options:
             chip = tk.Label(row, text=text, padx=11, pady=4, cursor="hand2", highlightthickness=1,
