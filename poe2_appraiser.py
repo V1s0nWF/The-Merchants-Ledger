@@ -114,8 +114,8 @@ class App:
             self.queue_job(*self.current, None, True)
 
     def recheck(self, chosen):
-        """A mod was ticked or unticked in the pop-up: search again with the new choice, after a short pause (TICK_WAIT_MS) that
-        each further click restarts, so ticking several boxes costs one search, not several."""
+        """A mod was ticked or unticked in the pop-up: search again with the new choice after a short pause
+        (TICK_WAIT_MS) that each further click restarts, so ticking several boxes costs one search, not several."""
         if not self.current:
             return
         self.popup.busy("Searching in %g s..." % (TICK_WAIT_MS / 1000), spinning=False)
