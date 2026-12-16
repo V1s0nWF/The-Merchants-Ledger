@@ -268,7 +268,10 @@ class Engine(unittest.TestCase):
         self.assertEqual(tiers["+80 to Accuracy Rating"], (7, 9))
         self.assertEqual(tiers["+25% to Critical Damage Bonus"], (1, 6))
         q = trade.build_query(item, item["base"], [("prop.pdps", 71, 106)])["query"]
-        self.assertEqual(q["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 71, "max": 106})
+        # the site files physical DPS at 20% quality: this 12% staff's numbers x 120/112, rounded outwards
+        self.assertEqual(q["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 76, "max": 114})
+        half = {"quality": 0, "props": {"pdps": 100, "edps": 100, "dps": 200}}   # only the physical half grows
+        self.assertEqual([trade.at_full_quality(half, k) for k in ("es", "dps", "edps")], [1.2, 1.1, 1])
 
     def test_weapon_widens_to_its_own_numbers(self):
         item = items.parse_item(WEAPON)
@@ -291,7 +294,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(bodies), 2)
         self.assertIn("stats", bodies[0]["query"])                       # first: DPS and the mods
         self.assertNotIn("stats", bodies[1]["query"])                    # then: just its DPS, a little looser
-        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 61, "max": 116})
+        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 65, "max": 125})
         self.assertEqual(r["prices"], [1.0])
 
     def test_band_always_holds_the_roll(self):

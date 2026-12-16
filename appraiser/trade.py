@@ -259,7 +259,12 @@ def build_query(item, base, filters=(), count=None):
         misc["corrupted"] = {"option": "true" if item["corrupted"] else "false"}
     if item["tier"]:
         q["filters"]["map_filters"] = {"filters": {"map_tier": {"min": item["tier"], "max": item["tier"]}}}
-    eq = {f[0][5:]: limits(f[1], f[2]) for f in filters if f[0].startswith("prop.")}
+    eq = {}
+    for f in filters:
+        if f[0].startswith("prop."):
+            m = at_full_quality(item, f[0][5:])
+            eq[f[0][5:]] = limits(*(None if v is None else rnd(v * m) for v, rnd in ((f[1], math.floor),
+                                                                                      (f[2], math.ceil))))
     for key, part in (("type_filters", tf), ("misc_filters", misc), ("equipment_filters", eq)):
         if part:
             q["filters"][key] = {"filters": part}
@@ -271,6 +276,18 @@ def build_query(item, base, filters=(), count=None):
         q["stats"] = ([{"type": "and", "filters": flt(must)}] if must else []) + (
             [{"type": "count", "value": {"min": count}, "filters": flt(maybe)}] if maybe else [])
     return {"query": q, "sort": {"price": "asc"}}
+
+
+def at_full_quality(item, key):
+    """The site files armour, evasion, energy shield and physical DPS as if at 20% quality (checked on 82 listings):
+    the factor that turns the item's shown number into the site's."""
+    f = (100 + max(item["quality"], 20)) / (100 + item["quality"])
+    p = item["props"]
+    if key in ("ar", "ev", "es", "pdps"):
+        return f
+    if key == "dps" and p.get("dps"):
+        return (p.get("pdps", 0) * f + p.get("edps", 0)) / p["dps"]
+    return 1
 
 
 def limits(lo, hi):
