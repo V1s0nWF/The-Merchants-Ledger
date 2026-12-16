@@ -43,7 +43,7 @@ def fmt(n):
 def verdict(item, value, threshold, listed=False):
     """(kind, text). kind is keep, market, vendor or unknown. listed: the value is the cheapest live listing."""
     if item["stack"] is not None:
-        return "keep", "Keep it: currency. Trade it on the Currency Exchange if you don't need it."
+        return "keep", "Keep it: trade spares on the Currency Exchange."
     if value is None:
         return "unknown", "No price found: vendor it unless you want to use it."
     worth = ("similar ones start at %s ex" if listed else "worth about %s ex") % fmt(value)
