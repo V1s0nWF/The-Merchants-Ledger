@@ -300,6 +300,13 @@ class Engine(unittest.TestCase):
                          [("and", ["ms"]), ("count", ["life", "fire", "cold"])])
         self.assertEqual(q["stats"][1]["value"], {"min": 2})
 
+    def test_jewel_and_flask_tiers_stay_in_their_family(self):
+        from appraiser import values
+        self.assertEqual(values.tier("Ruby", "14% increased Fire Damage"), (1, 1))
+        self.assertIsNone(values.grade((1, 1)))                          # a single tier says nothing
+        self.assertEqual(values.tier("Ultimate Life Flask", "Gains 0.15 Charges per Second"), (3, 3))
+        self.assertIsNone(values.tier("Laced Boots", "45% increased Amount Recovered"))   # a flask mod, not gear
+
     def test_review_fixes_for_tiers(self):
         from appraiser import values
         self.assertIsNone(values.grade((4, None)))                       # printed tier, no table: not "low"

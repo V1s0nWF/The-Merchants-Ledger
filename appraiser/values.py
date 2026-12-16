@@ -78,7 +78,7 @@ def tier(base, text, given=None):
     """(tier, how many tiers) for a mod line on this base, tier 1 the best; None if it can't be told. given: the tier
     the game printed (Ctrl+Alt+C)."""
     tags = set(BASES.get(base, ()))
-    rows = [r for r in MODS.get(norm(text), ()) if rolls_on(tags, r[6])]
+    rows = [r for r in MODS.get(norm(text), ()) if "@" + r[7] in tags and rolls_on(tags, r[6])]
     if not rows:
         return (given, None) if given else None
     nums = [float(n) for n in NUM.findall(text)]
@@ -118,6 +118,8 @@ def grade(t):
     if not t or not t[0]:
         return None
     n, count = t
+    if count == 1:                                     # a mod with a single tier (most jewel mods): says nothing
+        return None
     if n <= 2:
         return "top"
     if not count:                                      # the game printed a tier but the table has no rows for it

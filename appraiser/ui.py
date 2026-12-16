@@ -450,7 +450,7 @@ class Popup:
             c.create_line(x + 3 * k, y + 4 * k + s_ * .55, x + s_ * .42, y + 4 * k + s_ * .8, x + s_ - 2.5 * k,
                           y + 4 * k + s_ * .25, fill=BG, width=max(2, round(1.8 * k)), tags=(tag,))
         tier = m.get("tier")
-        if tier and tier[0]:                           # the tier as a small chip in its own column
+        if tier and tier[0] and tier[1] != 1:          # the tier as a small chip (not for single-tier mods)
             grade = values.grade(tier)
             colour = {"top": WARN, "good": FG2}.get(grade, DIM)
             chip = c.create_text(x + 20 * k + 10 * k, y + 5 * k, anchor="n", text="T%d" % tier[0], font=F["tag"],
@@ -486,7 +486,7 @@ class Popup:
             elif m.get("kind", "explicit") not in ("explicit", "property"):
                 c.create_text(right, y + 5 * k, anchor="ne", text=m["kind"], font=F["tiny"], fill=DIM,
                               tags=(tag, tag + "_rest"))
-            if tier and tier[0] and tier[1]:           # on hover: how good the roll is out of how many tiers
+            if tier and tier[0] and tier[1] and tier[1] > 1:   # on hover: the tier out of how many
                 c.create_text(right, y + 5 * k, anchor="ne", text="tier %d of %d" % tier, font=F["tiny"], fill=FG2,
                               state="hidden", tags=(tag, tag + "_hover"))
         y1 = max(c.bbox(t)[3] + 4 * k, y + (26 * k if self.editing else 0))
