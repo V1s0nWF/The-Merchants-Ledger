@@ -10,6 +10,11 @@ HELP_TEXT = re.compile(r"^(Place into|Right click|Shift click|Can be used|Travel
 DAMAGE = re.compile(r"^(Physical|Elemental|Fire|Cold|Lightning) Damage: (.+)")
 DEFENCE = {"Armour": "ar", "Evasion Rating": "ev", "Energy Shield": "es", "Block chance": "block", "Spirit": "spirit"}
 PROPERTY = re.compile(r"^(%s): (\d+)" % "|".join(DEFENCE))
+# what a waystone's price rides on, as the site's map filters name them
+WAYSTONE = {"Item Rarity": "iir", "Pack Size": "packsize", "Monster Pack Size": "packsize",
+            "Waystone Drop Chance": "bonus", "Monster Rarity": "rare_monsters",
+            "Monster Effectiveness": "magic_monsters"}
+WAYSTONE_LINE = re.compile(r"^(%s): \+?(\d+)%%" % "|".join(WAYSTONE))
 
 
 def finish_props(item, phys, ele, aps):
@@ -120,6 +125,10 @@ def parse_item(text):
             m = PROPERTY.match(line)
             if m:
                 item["props"][DEFENCE[m.group(1)]] = int(m.group(2))
+                continue
+            m = WAYSTONE_LINE.match(line) if item["cls"] == "Waystones" else None
+            if m:
+                item["props"][WAYSTONE[m.group(1)]] = int(m.group(2))
                 continue
         if (in_mods or meta or TAG.search(line)) and not HELP_TEXT.match(line):
             section.append(make_mod(line, meta))

@@ -111,7 +111,8 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
     out["budget"] = trade.LIMITER.budget()
     out["money"] = money(out["value"], rates)
     out["verdict"] = verdict(item, out["value"], threshold, out["source"] == "trade")
-    strong, note = values.summary(out["mods"]) if item["rarity"] != "Unique" else (False, None)
+    # uniques sell on their name, waystones on their tier and bonuses: the mod summary is for the rest
+    strong, note = values.summary(out["mods"]) if item["rarity"] != "Unique" and not item["tier"] else (False, None)
     if note:
         out["lines"].insert(0, note)
     if out["value"] is None and out["total"] == 0:

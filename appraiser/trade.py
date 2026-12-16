@@ -257,15 +257,17 @@ def build_query(item, base, filters=(), count=None):
         misc["gem_level"] = {"min": item["gem_level"]}
     if item["mods"] and item["stack"] is None:               # corruption changes what an item is worth
         misc["corrupted"] = {"option": "true" if item["corrupted"] else "false"}
-    if item["tier"]:
-        q["filters"]["map_filters"] = {"filters": {"map_tier": {"min": item["tier"], "max": item["tier"]}}}
+    maps = {"map_tier": {"min": item["tier"], "max": item["tier"]}} if item["tier"] else {}
     eq = {}
     for f in filters:
-        if f[0].startswith("prop."):
-            m = at_full_quality(item, f[0][5:])
-            eq[f[0][5:]] = limits(*(None if v is None else rnd(v * m) for v, rnd in ((f[1], math.floor),
-                                                                                      (f[2], math.ceil))))
-    for key, part in (("type_filters", tf), ("misc_filters", misc), ("equipment_filters", eq)):
+        key = f[0][5:]
+        if f[0].startswith("prop.") and key in MAP_PROPS:
+            maps["map_" + key] = limits(f[1], f[2])
+        elif f[0].startswith("prop."):
+            m = at_full_quality(item, key)
+            eq[key] = limits(*(None if v is None else rnd(v * m) for v, rnd in ((f[1], math.floor),
+                                                                                  (f[2], math.ceil))))
+    for key, part in (("type_filters", tf), ("misc_filters", misc), ("equipment_filters", eq), ("map_filters", maps)):
         if part:
             q["filters"][key] = {"filters": part}
     if mods:
@@ -381,19 +383,24 @@ def still_listed(listing_id, query_id):
 
 
 PROPS = (("dps", "Total DPS"), ("pdps", "Physical DPS"), ("edps", "Elemental DPS"), ("ar", "Armour"),
-         ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block chance"), ("spirit", "Spirit"))
+         ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block chance"), ("spirit", "Spirit"),
+         ("iir", "Item Rarity"), ("packsize", "Pack Size"), ("bonus", "Waystone Drop Chance"),
+         ("rare_monsters", "Monster Rarity"), ("magic_monsters", "Monster Effectiveness"))
+PERCENT = {"block", "iir", "packsize", "bonus", "rare_monsters", "magic_monsters"}
+MAP_PROPS = PERCENT - {"block"}                # searched with the site's map filters (map_iir...), not equipment ones
 # mods the item's own numbers already include: searching both would count them twice
 COVERED = {"dps": re.compile(r"^Adds \d+ to \d+ (Physical|Fire|Cold|Lightning) Damage$|"
                              r"^\d+% increased (Physical Damage|Attack Speed)$"),
            "def": re.compile(r"^(\+?\d+%? (increased|to) (maximum )?)(Armour|Evasion Rating|Energy Shield)"
-                             r"( and (Armour|Evasion|Energy Shield))?$")}
+                             r"( and (Armour|Evasion|Energy Shield))?$"),
+           "spirit": re.compile(r"^(\+\d+ to|\d+% increased) Spirit$")}
 
 
 def mod_list(item):
     """Everything the search could use: the item's own numbers (DPS, armour...) and its mods, as
     [{text, stat: (id, value) or None, kind}]. Two mods with the same stat (say two life mods) become one line with
     their total, the way the trade site counts them."""
-    out = [{"text": "%s %s" % (label, fmt_num(item["props"][key])), "stat": ("prop." + key, item["props"][key]),
+    out = [{"text": "%s %s%s" % (label, fmt_num(item["props"][key]), "%" if key in PERCENT else ""), "stat": ("prop." + key, item["props"][key]),
             "kind": "property", "tier": None, "weight": 3} for key, label in PROPS if item["props"].get(key)]
     base = CATALOG.base_of(item)
     lines = [m["text"] for m in item["mods"]]
@@ -447,7 +454,7 @@ BUILT_IN = {"implicit", "rune", "enchant"}     # come with the base or a socket,
 def default_choice(item, mods):
     """Which rows are ticked at first. Uniques: none (the name says enough). Weapons: the one DPS that matters
     (physical if it's most of it, elemental if that is, else the total), not the damage mods inside it. Armour: its
-    defences, not the mods inside them. Mods: the ones that add value (values.py): the slot's key mods at any tier,
+    defences, not the mods inside them. Waystones: rarity, pack size and drop chance, no mods. Mods: the ones that add value (values.py): the slot's key mods at any tier,
     other mods in the upper half of their tiers (or of unknown tier); not junk, not low tiers, not implicit, rune or
     enchant mods."""
     if item["rarity"] == "Unique":
@@ -457,9 +464,10 @@ def default_choice(item, mods):
     if props.get("dps"):
         share = props.get("pdps", 0) / props["dps"]
         pick.add("pdps" if share >= 0.67 else "edps" if share <= 0.33 else "dps")
-    pick |= {k for k in ("ar", "ev", "es", "spirit") if props.get(k)}
+    pick |= {k for k in ("ar", "ev", "es", "spirit", "iir", "packsize", "bonus") if props.get(k)}
     covered = [COVERED["dps"]] if "pdps" in pick or "edps" in pick or "dps" in pick else []
     covered += [COVERED["def"]] if pick & {"ar", "ev", "es"} else []
+    covered += [COVERED["spirit"]] if "spirit" in pick else []
     chosen = set()
     for i, m in enumerate(mods):
         if not m["stat"]:
@@ -467,6 +475,8 @@ def default_choice(item, mods):
         if m["kind"] == "property":
             if m["stat"][0][5:] in pick:
                 chosen.add(i)
+        elif item.get("tier"):
+            continue              # a waystone's monster mods hardly move its price: its tier and bonuses do
         elif m["kind"] not in BUILT_IN and not any(c.match(m["text"]) for c in covered) and adds_value(m):
             chosen.add(i)
     return chosen

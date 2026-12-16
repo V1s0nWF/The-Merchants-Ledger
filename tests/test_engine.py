@@ -93,6 +93,30 @@ class Engine(unittest.TestCase):
         mod = {"text": "+40 to Evasion Rating", "kind": "explicit", "tier": None}
         self.assertEqual(trade.CATALOG.stat_for(mod, "Boots")[0], "explicit.ev_local")
 
+    def test_waystone_prices_on_its_bonuses(self):
+        text = ("Item Class: Waystones\nRarity: Rare\nDread Haven\nWaystone (Tier 15)\n--------\nWaystone Tier: 15\n"
+                "Revives Available: 1\nItem Rarity: +24% (augmented)\nPack Size: +14% (augmented)\n"
+                "Waystone Drop Chance: +55% (augmented)\n--------\nItem Level: 79\n--------\n"
+                "+32% to Fire Resistance\n")       # stands in for a monster mod: one the catalog knows
+        item = items.parse_item(text)
+        self.assertEqual(item["props"], {"iir": 24, "packsize": 14, "bonus": 55})
+        mods = trade.mod_list(item)
+        self.assertEqual([mods[i]["text"] for i in sorted(trade.default_choice(item, mods))],
+                         ["Item Rarity 24%", "Pack Size 14%", "Waystone Drop Chance 55%"])   # not the mod
+        q = trade.build_query(item, item["base"], [("prop.iir", 19, 29), ("prop.bonus", 44, 66)])["query"]
+        self.assertEqual(q["filters"]["map_filters"]["filters"],
+                         {"map_tier": {"min": 15, "max": 15}, "map_iir": {"min": 19, "max": 29},
+                          "map_bonus": {"min": 44, "max": 66}})
+        self.assertNotIn("equipment_filters", q["filters"])
+
+    def test_sceptre_spirit_mod_is_inside_its_spirit(self):
+        trade.CATALOG.stats.update({"# to spirit (local)": {"explicit": "explicit.spirit_local"}})
+        item = items.parse_item("Item Class: Sceptres\nRarity: Rare\nDoom Twig\nRattling Sceptre\n--------\n"
+                                "Spirit: 100\n--------\nItem Level: 60\n--------\n+40 to Spirit\n+56 to maximum Life\n")
+        mods = trade.mod_list(item)
+        self.assertEqual([mods[i]["text"] for i in sorted(trade.default_choice(item, mods))],
+                         ["Spirit 100", "+56 to maximum Life"])
+
     def test_resistances_search_as_one_total(self):
         trade.CATALOG.stats.update({"#% to cold resistance": {"explicit": "explicit.cold"},
                                     "#% to all elemental resistances": {"explicit": "explicit.allres"}})

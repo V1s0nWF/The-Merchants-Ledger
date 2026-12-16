@@ -43,6 +43,8 @@ def item_totals(p):
     defs = ["%s %s%s" % (label, fmt_num(p[key]), "%" if key == "block" else "") for key, label in
             (("ar", "Armour"), ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block"), ("spirit", "Spirit"))
             if p.get(key)]
+    defs += ["%s +%d%%" % (label, p[key]) for key, label in (("iir", "Rarity"), ("packsize", "Pack Size"),
+                                                             ("bonus", "Drop Chance")) if p.get(key)]
     return "  ·  ".join(dps + defs)
 
 
