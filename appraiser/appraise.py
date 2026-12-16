@@ -87,7 +87,7 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
         if stack > 1:
             out["lines"].append("%s each × %d" % (money(entry["CurrentPrice"], rates), stack))
     elif (item["rarity"] == "Unique" and entry and entry.get("CurrentPrice") and chosen is None and not live
-          and use_trade):
+          and use_trade and not item.get("mutated")):        # poe2scout prices the ordinary copy only
         out["value"], out["source"], out["can_go_live"] = entry["CurrentPrice"], "poe2scout", True
         out["lines"].append("Typical price of any roll. Tick a mod, or check live listings, to price your rolls.")
         try:

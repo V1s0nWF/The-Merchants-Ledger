@@ -330,6 +330,8 @@ def build_query(item, base, filters=(), count=None):
                 misc[key] = {"option": "true" if item.get(key) else "false"}
             if item.get("veiled"):                           # unrevealed desecrated mods: priced by how many
                 misc["veiled"] = {"option": "true"}
+        else:                                                # a Vaal-cultivated unique is a market of its own
+            misc["mutated"] = {"option": "true" if item.get("mutated") else "false"}
     maps = {"map_tier": {"min": item["tier"], "max": item["tier"]}} if item["tier"] else {}
     eq = {}
     for f in filters:

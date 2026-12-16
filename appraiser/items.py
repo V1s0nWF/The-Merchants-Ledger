@@ -55,7 +55,8 @@ def parse_item(text):
         return None
     item = {"cls": lines[0][12:].strip(), "rarity": "", "name": "", "base": "", "ilvl": 0, "quality": 0,
             "gem_level": None, "tier": None, "stack": None, "corrupted": False, "unid": False, "mirrored": False,
-            "fractured": False, "sanctified": False, "twice_corrupted": False, "veiled": 0, "mods": [], "props": {}}
+            "fractured": False, "sanctified": False, "twice_corrupted": False, "veiled": 0, "mutated": False, "mods": [],
+            "props": {}}
     names, head, seen_ilvl, in_mods, meta, section = [], True, False, False, {}, []
     gem = "Gem" in item["cls"]
     phys = ele = aps = 0.0
@@ -88,6 +89,7 @@ def parse_item(text):
             continue
         if line.startswith("{") and line.endswith("}"):
             meta = mod_header(line)
+            item["mutated"] = item["mutated"] or "Vaal Unique Modifier" in line   # Vaal-cultivated: its own market
             continue
         if line in FLAGS:
             item[FLAGS[line]] = True

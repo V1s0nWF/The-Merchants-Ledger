@@ -100,6 +100,11 @@ class Engine(unittest.TestCase):
         misc = trade.build_query(item, item["base"])["query"]["filters"]["misc_filters"]["filters"]
         self.assertEqual({k: v["option"] for k, v in misc.items()},
                          {"corrupted": "false", "sanctified": "true", "mirrored": "false", "veiled": "true"})
+        vaal = items.parse_item(UNIQUE.replace("--------\n", "--------\n{ Vaal Unique Modifier — Gem }\n"
+                                                             "+1 to Level of all Skills\n--------\n", 1))
+        self.assertTrue(vaal["mutated"])
+        misc = trade.build_query(vaal, vaal["base"])["query"]["filters"]["misc_filters"]["filters"]
+        self.assertEqual(misc["mutated"]["option"], "true")
         twice = items.parse_item(RARE + "--------\nTwice Corrupted\n")
         misc = trade.build_query(twice, twice["base"])["query"]["filters"]["misc_filters"]["filters"]
         self.assertEqual((misc["corrupted"]["option"], misc["twice_corrupted"]["option"]), ("true", "true"))
