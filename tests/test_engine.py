@@ -120,8 +120,8 @@ class Engine(unittest.TestCase):
     def test_resistances_search_as_one_total(self):
         trade.CATALOG.stats.update({"#% to cold resistance": {"explicit": "explicit.cold"},
                                     "#% to all elemental resistances": {"explicit": "explicit.allres"}})
-        item = items.parse_item(RARE.replace("+32% to Fire Resistance", "+32% to Fire Resistance\n+28% to Cold Resistance"
-                                             "\n+5% to all Elemental Resistances"))
+        item = items.parse_item(RARE.replace("+32% to Fire Resistance", "+32% to Fire Resistance\n"
+                                             "+28% to Cold Resistance\n+5% to all Elemental Resistances"))
         mods = trade.mod_list(item)
         texts = [m["text"] for m in mods]
         self.assertEqual(texts[3], "+75% total Elemental Resistance (fire, cold, all)")   # 32 + 28 + 3 x 5
@@ -132,7 +132,8 @@ class Engine(unittest.TestCase):
         self.assertIn("+32% to Fire Resistance", [m["text"] for m in one])
 
     def test_local_stats_match_the_site(self):
-        """Real listings: accuracy and crit are local only on weapons; of two stats with one text, the first is global."""
+        """Real listings: accuracy and crit are local only on weapons; of two stats with one text, the first is
+        global."""
         site = {"result": [{"id": "explicit", "entries": [
             {"id": "explicit.acc", "text": "# to Accuracy Rating"},
             {"id": "explicit.acc_local", "text": "# to Accuracy Rating (Local)"},
@@ -147,7 +148,8 @@ class Engine(unittest.TestCase):
             trade.net.cached_json = old
         acc = {"text": "+66 to Accuracy Rating", "kind": "explicit"}
         crit = {"text": "20% increased Critical Hit Chance", "kind": "explicit"}
-        self.assertEqual([trade.CATALOG.stat_for(m, "Gloves")[0] for m in (acc, crit)], ["explicit.acc", "explicit.crit"])
+        self.assertEqual([trade.CATALOG.stat_for(m, "Gloves")[0] for m in (acc, crit)],
+                         ["explicit.acc", "explicit.crit"])
         self.assertEqual([trade.CATALOG.stat_for(m, "Daggers")[0] for m in (acc, crit)],
                          ["explicit.acc_local", "explicit.crit_local"])
 
@@ -193,6 +195,21 @@ class Engine(unittest.TestCase):
         lim.wait_turn("search")
         with self.assertRaises(trade.Busy):           # a third within 10 s would use the last allowed one
             lim.wait_turn("search", max_wait=1)
+
+    def test_limiter_paces_instead_of_locking_out(self):
+        """Ten minutes of asking for a search every second: short waits, never past the site's limits."""
+        lim, now, waits = trade.Limiter(), 1000.0, []
+        while now < 1600:
+            wait = max(0.0, lim.wait_for("search", now))
+            waits.append(wait)
+            now += wait
+            lim.sent["search"].append(now)
+            now += 1
+        sends = list(lim.sent["search"])
+        self.assertEqual(waits[:3], [0.0] * 3)                       # the first few go straight away
+        self.assertLess(max(waits), 16)                              # never the minutes-long wait
+        for hits, period in trade.DEFAULT_RULES["search"]:
+            self.assertLess(max(sum(1 for s in sends if t - period < s <= t) for t in sends), hits)
 
     def test_limiter_reads_shared_state(self):
         lim = trade.Limiter()        # other programs on this connection used 4 of 5: wait the 10 s out

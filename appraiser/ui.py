@@ -119,6 +119,13 @@ class Popup:
             self.draw(self.r["item"], self.r, text, spinning)
             self.hide_at = time.monotonic() + 30
 
+    def waiting(self, item, text):
+        """A search held back by the trade site's limit: say how long, in place, if this item is still shown."""
+        if self.item is item and not self.editing and self.visible:
+            self.draw(item, self.r, text, spinning=False)
+            if self.r:
+                self.hide_at = time.monotonic() + 30
+
     def show_result(self, r, on_toggle, on_live=None, on_search=None, on_listing=None):
         was_editing = self.editing
         self.end_edit(refocus=was_editing)             # a search from the editor: back to the game
@@ -240,7 +247,7 @@ class Popup:
         if totals:                                     # the item's own DPS / defences, as the game shows them
             t = c.create_text(tx, y + 3 * k, anchor="nw", text=totals, font=F["rowb"], fill=FG, width=inner)
             y = c.bbox(t)[3]
-        flags =(("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
+        flags = (("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
                  ("unid", "UNIDENTIFIED", WARN))
         badges = [(label, col) for flag, label, col in flags if item.get(flag)]
         badges += [("%d%% QUALITY" % item["quality"], FG2)] if item["quality"] else []

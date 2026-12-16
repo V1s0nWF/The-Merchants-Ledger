@@ -49,24 +49,56 @@ class Limiter:
         self.hold_until = {k: 0.0 for k in DEFAULT_RULES}
         self.state = {}               # policy -> (when, [(hits, period, used)]) from the site's last answer
         self.lock = threading.Lock()
+        self.on_wait = None           # (thread id, fn(seconds)): told each second while that thread waits its turn
 
-    def wait_turn(self, policy, max_wait=15):   # a short wait beats a failed check
-        """Sleep until one more request keeps us under every rule (with one to spare). Raises Busy if that's long."""
+    def wait_turn(self, policy, max_wait=30):
+        """Sleep until one more request is safe, then count it. Raises Busy if that would take over max_wait."""
         with self.lock:
-            now = time.monotonic()
-            wait = self.hold_until[policy] - now
+            while True:
+                wait = self.wait_for(policy, time.monotonic())
+                if wait <= 0:
+                    break
+                if wait > max_wait:
+                    raise Busy(wait)
+                if self.on_wait and self.on_wait[0] == threading.get_ident():
+                    self.on_wait[1](wait)
+                time.sleep(min(wait, 1))
             sent = self.sent[policy]
-            for hits, period in self.rules[policy]:
-                recent = [t for t in sent if now - t < period]
-                if len(recent) >= max(hits - 1, 1):
-                    wait = max(wait, recent[-(max(hits - 1, 1))] + period - now)
-            if wait > max_wait:
-                raise Busy(wait)
-            if wait > 0:
-                time.sleep(wait)
             sent.append(time.monotonic())
-            while len(sent) > 50:
+            while len(sent) > 60:
                 sent.popleft()
+
+    def wait_for(self, policy, now):
+        """Seconds until one more request is safe. Two parts, for each of the site's rules (say 30 per 300 s):
+        - never past one under the limit, counting what others on this connection used (breaking it locks the whole
+          connection out for minutes);
+        - pace before that: free while under half of it, then the searches left are spread out until the oldest one
+          drops out of the window. Searching non-stop then costs about 10 s a search (the site's own average) and
+          never more than ~15 s, instead of reaching the limit and waiting minutes (simulated: 15 min of searches
+          every half second)."""
+        wait = self.hold_until[policy] - now
+        for hits, period in self.rules[policy]:
+            own = sorted(t for t in self.sent[policy] if now - t < period)
+            foreign, until = self.foreign(policy, hits, period, now)
+            n, cap = len(own) + foreign, max(hits - 1, 1)
+            if n >= cap:            # wait until enough of the counted ones fall out of the window
+                drops = sorted([t + period for t in own] + [until] * foreign)
+                wait = max(wait, drops[n - cap] + 1 - now)     # + 1: the site's clock isn't ours to the second
+            if own and hits / 2 <= n < cap:   # past half: spread what's left until the oldest one drops out
+                drop = min([own[0] + period] + ([until] if foreign else []))
+                wait = max(wait, own[-1] + (drop - own[-1]) / (cap - n + 1) - now)
+        return wait
+
+    def foreign(self, policy, hits, period, now):
+        """(requests others made on this connection that the site still counts for this rule, when they drop out),
+        from its last answer: its count minus ours. shortcut: assumes they all drop out a whole period after that
+        answer (the site doesn't say when they were made)."""
+        when, rules = self.state.get(policy, (None, []))
+        used = next((u for h, p, u in rules if (h, p) == (hits, period)), 0)
+        if when is None or now - when >= period:
+            return 0, now
+        ours = sum(1 for t in self.sent[policy] if when - period < t <= when)
+        return max(0, used - ours), when + period
 
     def learn(self, policy, headers):
         """Use the limits the site states in its answer, and how much of them is already used."""
@@ -80,14 +112,7 @@ class Limiter:
             return
         used_now = [tuple(int(n) for n in r.split(":")) for r in state.split(",")]
         self.state[policy] = (time.monotonic(), [(h, p, u[0]) for (h, p, _), u in zip(rules, used_now)])
-        hold = 0
-        for (hits, period, _), (used, _, locked) in zip(rules, (tuple(int(n) for n in r.split(":"))
-                                                               for r in state.split(","))):
-            if locked:
-                hold = max(hold, locked)
-            elif used >= hits - 1:
-                # shortcut: waits the whole period, not until the oldest request expires (the site doesn't say when)
-                hold = max(hold, period)
+        hold = max((locked for _, _, locked in used_now), default=0)   # the site locked us out: as long as it says
         if hold:
             self.hold_until[policy] = max(self.hold_until[policy], time.monotonic() + hold)
 
@@ -400,8 +425,9 @@ def mod_list(item):
     """Everything the search could use: the item's own numbers (DPS, armour...) and its mods, as
     [{text, stat: (id, value) or None, kind}]. Two mods with the same stat (say two life mods) become one line with
     their total, the way the trade site counts them."""
-    out = [{"text": "%s %s%s" % (label, fmt_num(item["props"][key]), "%" if key in PERCENT else ""), "stat": ("prop." + key, item["props"][key]),
-            "kind": "property", "tier": None, "weight": 3} for key, label in PROPS if item["props"].get(key)]
+    out = [{"text": "%s %s%s" % (label, fmt_num(v), "%" if key in PERCENT else ""), "stat": ("prop." + key, v),
+            "kind": "property", "tier": None, "weight": 3}
+           for key, label in PROPS for v in [item["props"].get(key)] if v]
     base = CATALOG.base_of(item)
     lines = [m["text"] for m in item["mods"]]
     first = {}
@@ -454,9 +480,9 @@ BUILT_IN = {"implicit", "rune", "enchant"}     # come with the base or a socket,
 def default_choice(item, mods):
     """Which rows are ticked at first. Uniques: none (the name says enough). Weapons: the one DPS that matters
     (physical if it's most of it, elemental if that is, else the total), not the damage mods inside it. Armour: its
-    defences, not the mods inside them. Waystones: rarity, pack size and drop chance, no mods. Mods: the ones that add value (values.py): the slot's key mods at any tier,
-    other mods in the upper half of their tiers (or of unknown tier); not junk, not low tiers, not implicit, rune or
-    enchant mods."""
+    defences, not the mods inside them. Waystones: rarity, pack size and drop chance, no mods. Mods: the ones that
+    add value (values.py): the slot's key mods at any tier, other mods in the upper half of their tiers (or of unknown
+    tier); not junk, not low tiers, not implicit, rune or enchant mods."""
     if item["rarity"] == "Unique":
         return set()
     props = item["props"]

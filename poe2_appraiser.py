@@ -5,6 +5,7 @@
 
 Nothing is ever sent to the game: the app only reads the clipboard after you copy an item yourself.
 """
+import math
 import queue
 import sys
 import threading
@@ -159,6 +160,8 @@ class App:
                     if not self.scout.items:  # the very first start: nothing saved yet, so wait for it once
                         self.ui.put(("checking", (item, "Loading market prices: first start only, about a minute...")))
                         self.scout.refresh(self.league or "Standard")
+                    # while the trade site's limit makes this search wait, the pop-up counts down
+                    trade.LIMITER.on_wait = (threading.get_ident(), lambda s, it=item: self.ui.put(("wait", (it, s))))
                     result = appraise.appraise(item, self.league, self.scout, self.settings, chosen, live=live,
                                                bounds=bounds)
                     self.cache[key] = (time.monotonic(), result)
@@ -242,6 +245,9 @@ class App:
                 self.remember(result)
         elif what == "listing":
             popup.listing_state(*data)
+        elif what == "wait":
+            item, seconds = data
+            popup.waiting(item, "Trade site limit: searching in %d s" % math.ceil(seconds))
         elif what == "settings":
             self.settings_window.toggle(data if self.win.is_game(data) else None)
         return True
