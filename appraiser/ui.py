@@ -390,13 +390,20 @@ class Popup:
                                                     self.c.configure(cursor="")))
 
     def row_box(self, tag, y0, y1, W, pad, k, action):
-        """A row that lights up under the mouse and does something when clicked."""
+        """A row that lights up under the mouse and does something when clicked. Items tagged <tag>_hover show only
+        while the mouse is on the row, in place of those tagged <tag>_rest."""
         c = self.c
         box = c.create_polygon(rounded(pad + 4 * k, y0, W - pad - 4 * k, y1, 5 * k), smooth=True, fill=PANEL,
                                outline="", tags=(tag,))
         c.tag_lower(box)
-        c.tag_bind(tag, "<Enter>", lambda e: (c.itemconfigure(box, fill=HOVER), c.configure(cursor="hand2")))
-        c.tag_bind(tag, "<Leave>", lambda e: (c.itemconfigure(box, fill=PANEL), c.configure(cursor="")))
+
+        def lit(on):
+            c.itemconfigure(box, fill=HOVER if on else PANEL)
+            c.configure(cursor="hand2" if on else "")
+            c.itemconfigure(tag + "_hover", state="normal" if on else "hidden")
+            c.itemconfigure(tag + "_rest", state="hidden" if on else "normal")
+        c.tag_bind(tag, "<Enter>", lambda e: lit(True))
+        c.tag_bind(tag, "<Leave>", lambda e: lit(False))
         c.tag_bind(tag, "<Button-1>", lambda e: action())
 
     def edit_buttons(self, y, F, W, pad, k, acc):
@@ -469,11 +476,17 @@ class Popup:
                 right -= e.winfo_reqwidth() + 6 * k
                 boxes.append(e)
             self.entries[i] = (boxes[1], boxes[0])
-        elif on and used and any(v is not None for v in used):
-            c.create_text(right, y + 5 * k, anchor="ne", text="–".join("" if v is None else "%g" % v for v in used),
-                          font=F["tiny"], fill=acc2, tags=(tag,))
-        elif m.get("kind", "explicit") not in ("explicit", "property"):
-            c.create_text(right, y + 5 * k, anchor="ne", text=m["kind"], font=F["tiny"], fill=DIM, tags=(tag,))
+        else:
+            if on and used and any(v is not None for v in used):
+                shown = "–".join("" if v is None else "%g" % v for v in used)
+                c.create_text(right, y + 5 * k, anchor="ne", text=shown, font=F["tiny"], fill=acc2,
+                              tags=(tag, tag + "_rest"))
+            elif m.get("kind", "explicit") not in ("explicit", "property"):
+                c.create_text(right, y + 5 * k, anchor="ne", text=m["kind"], font=F["tiny"], fill=DIM,
+                              tags=(tag, tag + "_rest"))
+            if tier and tier[0] and tier[1]:           # on hover: how good the roll is out of how many tiers
+                c.create_text(right, y + 5 * k, anchor="ne", text="tier %d of %d" % tier, font=F["tiny"], fill=FG2,
+                              state="hidden", tags=(tag, tag + "_hover"))
         y1 = max(c.bbox(t)[3] + 4 * k, y + (26 * k if self.editing else 0))
         self.row_box(tag, y, y1, W, pad, k, lambda: self.flip(i))
         return y1
@@ -678,8 +691,13 @@ class Settings:
         left.pack(side="left", fill="y", anchor="n", padx=(0, 18))
         right.pack(side="left", fill="y", anchor="n")
         self.recent(left, acc)
-        self.group(left, "Colour", [("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"),
-                                     self.set_theme)], acc, colours=True)
+        self.group(left, "Look", [
+            ("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"), self.set_theme, True),
+            ("Size", None, [(v, "%d%%" % v) for v in (90, 100, 115, 130)], int(s.get("scale", 100)),
+             lambda v: self.app.set_setting("scale", v)),
+            ("Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
+             lambda v: self.app.set_setting("opacity", v)),
+        ], acc)
         self.group(left, "App", [("Start with Windows", "Starts in the tray when you sign in.",
                                   [(True, "On"), (False, "Off")], self.app.starts_with_windows(),
                                   self.app.set_start_with_windows)], acc)
@@ -699,10 +717,9 @@ class Settings:
              int(s.get("listings", 5)), lambda v: self.app.set_setting("listings", v)),
             ("Stays for", "Longer while the mouse is on it.", [(v, "%g s" % v) for v in (2, 3, 5, 8)],
              float(s.get("popup_seconds", 3)), lambda v: self.app.set_setting("popup_seconds", v)),
-            ("Size", None, [(v, "%d%%" % v) for v in (90, 100, 115, 130)], int(s.get("scale", 100)),
-             lambda v: self.app.set_setting("scale", v)),
-            ("Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
-             lambda v: self.app.set_setting("opacity", v)),
+            ("Wait after a tick", "Before searching again, so several ticks cost one search.",
+             [(v, "%g s" % v) for v in (1, 1.5, 2, 3)], float(s.get("tick_wait", 1.5)),
+             lambda v: self.app.set_setting("tick_wait", v)),
         ], acc)
         foot = tk.Frame(self.top, bg=BG, padx=22, pady=14)
         foot.pack(fill="x")
@@ -743,8 +760,8 @@ class Settings:
         tk.Label(parent, text=title.upper(), bg=BG, fg=acc, font=(HEAD, 8, "bold")).pack(anchor="w", pady=(10, 4))
         box = tk.Frame(parent, bg=PANEL, padx=14, pady=6, highlightthickness=1, highlightbackground=LINE)
         box.pack(fill="x")
-        for name, hint, options, current, apply in rows:
-            self.choice(box, name, hint, options, current, apply, acc, colours)
+        for name, hint, options, current, apply, *own in rows:   # a 6th item: this row's chips are colours
+            self.choice(box, name, hint, options, current, apply, acc, own[0] if own else colours)
 
     def choice(self, parent, title, hint, options, current, apply, acc, colours=False):
         box = tk.Frame(parent, bg=PANEL, pady=6)

@@ -118,7 +118,8 @@ class App:
         (TICK_WAIT_MS) that each further click restarts, so ticking several boxes costs one search, not several."""
         if not self.current:
             return
-        self.popup.busy("Searching in %g s..." % (TICK_WAIT_MS / 1000), spinning=False)
+        wait = float(self.settings.get("tick_wait", TICK_WAIT_MS / 1000))
+        self.popup.busy("Searching in %g s..." % wait, spinning=False)
         self.chosen_now, copy = chosen, self.current
         if self.pending:
             self.root.after_cancel(self.pending)
@@ -128,7 +129,7 @@ class App:
             if self.current is copy:     # still the same item: a new copy since then cancels this search
                 self.popup.busy("Searching...")
                 self.queue_job(*copy, self.chosen_now)
-        self.pending = self.root.after(TICK_WAIT_MS, go)
+        self.pending = self.root.after(int(wait * 1000), go)
 
     def worker(self):
         while not self._stop.is_set():
@@ -194,8 +195,8 @@ class App:
                                                                   self.on_key, lambda: self.on_copy(win))).start()
         if not self.settings.get("welcomed"):
             self.set_setting("welcomed", True)
-            root.after(1500, self.toast, "Running in the tray. Hover an item in the game and press Ctrl+C; "
-                                         "Ctrl+Space for settings. " + NOTICE)
+            root.after(1500, self.toast, "Running in the tray. Hover an item in the game and press Ctrl+C "
+                                         "(Ctrl+Alt+C for exact mod tiers); Ctrl+Space for settings. " + NOTICE)
 
         def pump():
             try:
