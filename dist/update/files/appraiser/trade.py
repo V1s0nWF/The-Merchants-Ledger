@@ -15,12 +15,14 @@ import urllib.error
 from collections import deque
 from urllib.parse import quote, urlparse
 
-from . import net, store
+from . import net, store, values
 
 SITE = "https://www.pathofexile.com"
 STATUS = "securable"                     # "Instant Buyout" listings: the price you could actually pay now
-WEAPON_OR_ARMOUR = re.compile(r"(Bows|Crossbows|Wands|Staves|Quarterstaves|Sceptres|Spears|Flails|Talismans|Maces"
-                              r"|Swords|Axes|Daggers|Claws|Helmets|Body Armours|Gloves|Boots|Shields|Bucklers|Foci)$")
+WEAPON = re.compile(r"(Bows|Crossbows|Wands|Staves|Quarterstaves|Sceptres|Spears|Flails|Talismans|Maces"
+                    r"|Swords|Axes|Daggers|Claws)$")
+ARMOUR = re.compile(r"(Helmets|Body Armours|Gloves|Boots|Shields|Bucklers|Foci)$")
+DEFENCE = re.compile(r"armour|evasion|energy shield|block")     # the only local stats armour has
 KIND_GROUP = {"implicit": "implicit", "rune": "rune", "enchant": "enchant", "fractured": "fractured",
               "desecrated": "desecrated", "crafted": "crafted"}
 # Learned from the site's own headers; these are the values it sent on 2026-12-16.
@@ -47,24 +49,56 @@ class Limiter:
         self.hold_until = {k: 0.0 for k in DEFAULT_RULES}
         self.state = {}               # policy -> (when, [(hits, period, used)]) from the site's last answer
         self.lock = threading.Lock()
+        self.on_wait = None           # (thread id, fn(seconds)): told each second while that thread waits its turn
 
-    def wait_turn(self, policy, max_wait=15):   # a short wait beats a failed check
-        """Sleep until one more request keeps us under every rule (with one to spare). Raises Busy if that's long."""
+    def wait_turn(self, policy, max_wait=30):
+        """Sleep until one more request is safe, then count it. Raises Busy if that would take over max_wait."""
         with self.lock:
-            now = time.monotonic()
-            wait = self.hold_until[policy] - now
+            while True:
+                wait = self.wait_for(policy, time.monotonic())
+                if wait <= 0:
+                    break
+                if wait > max_wait:
+                    raise Busy(wait)
+                if self.on_wait and self.on_wait[0] == threading.get_ident():
+                    self.on_wait[1](wait)
+                time.sleep(min(wait, 1))
             sent = self.sent[policy]
-            for hits, period in self.rules[policy]:
-                recent = [t for t in sent if now - t < period]
-                if len(recent) >= max(hits - 1, 1):
-                    wait = max(wait, recent[-(max(hits - 1, 1))] + period - now)
-            if wait > max_wait:
-                raise Busy(wait)
-            if wait > 0:
-                time.sleep(wait)
             sent.append(time.monotonic())
-            while len(sent) > 50:
+            while len(sent) > 60:
                 sent.popleft()
+
+    def wait_for(self, policy, now):
+        """Seconds until one more request is safe. Two parts, for each of the site's rules (say 30 per 300 s):
+        - never past one under the limit, counting what others on this connection used (breaking it locks the whole
+          connection out for minutes);
+        - pace before that: free while under half of it, then the searches left are spread out until the oldest one
+          drops out of the window. Searching non-stop then costs about 10 s a search (the site's own average) and
+          never more than ~15 s, instead of reaching the limit and waiting minutes (simulated: 15 min of searches
+          every half second)."""
+        wait = self.hold_until[policy] - now
+        for hits, period in self.rules[policy]:
+            own = sorted(t for t in self.sent[policy] if now - t < period)
+            foreign, until = self.foreign(policy, hits, period, now)
+            n, cap = len(own) + foreign, max(hits - 1, 1)
+            if n >= cap:            # wait until enough of the counted ones fall out of the window
+                drops = sorted([t + period for t in own] + [until] * foreign)
+                wait = max(wait, drops[n - cap] + 1 - now)     # + 1: the site's clock isn't ours to the second
+            if own and hits / 2 <= n < cap:   # past half: spread what's left until the oldest one drops out
+                drop = min([own[0] + period] + ([until] if foreign else []))
+                wait = max(wait, own[-1] + (drop - own[-1]) / (cap - n + 1) - now)
+        return wait
+
+    def foreign(self, policy, hits, period, now):
+        """(requests others made on this connection that the site still counts for this rule, when they drop out),
+        from its last answer: its count minus ours. shortcut: assumes they all drop out a whole period after that
+        answer (the site doesn't say when they were made)."""
+        when, rules = self.state.get(policy, (None, []))
+        used = next((u for h, p, u in rules if (h, p) == (hits, period)), 0)
+        if when is None or now - when >= period:
+            return 0, now
+        ours = sum(1 for t in self.sent[policy] if when - period < t <= when)
+        return max(0, used - ours), when + period
 
     def learn(self, policy, headers):
         """Use the limits the site states in its answer, and how much of them is already used."""
@@ -78,14 +112,7 @@ class Limiter:
             return
         used_now = [tuple(int(n) for n in r.split(":")) for r in state.split(",")]
         self.state[policy] = (time.monotonic(), [(h, p, u[0]) for (h, p, _), u in zip(rules, used_now)])
-        hold = 0
-        for (hits, period, _), (used, _, locked) in zip(rules, (tuple(int(n) for n in r.split(":"))
-                                                               for r in state.split(","))):
-            if locked:
-                hold = max(hold, locked)
-            elif used >= hits - 1:
-                # shortcut: waits the whole period, not until the oldest request expires (the site doesn't say when)
-                hold = max(hold, period)
+        hold = max((locked for _, _, locked in used_now), default=0)   # the site locked us out: as long as it says
         if hold:
             self.hold_until[policy] = max(self.hold_until[policy], time.monotonic() + hold)
 
@@ -178,7 +205,11 @@ class Catalog:
             index = {}
             for group in stats.get("result", []):
                 for e in group.get("entries", []):
-                    index.setdefault(e["text"].lower(), {})[group["id"]] = e["id"]
+                    ids = index.setdefault(e["text"].lower(), {})
+                    if group["id"] not in ids:
+                        ids[group["id"]] = e["id"]
+                    elif "#" in e["text"]:      # a second stat with the same text is the weapon's own (local) one
+                        index.setdefault(e["text"].lower() + " (local)", {}).setdefault(group["id"], e["id"])
             bases = {e["type"] for g in items.get("result", []) for e in g.get("entries", []) if e.get("type")}
             # all three or none: half-loaded lists would stick until a restart
             self.leagues = [x["id"] for x in leagues.get("result", []) if x.get("realm") == "poe2"]
@@ -208,12 +239,12 @@ class Catalog:
         nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", text)]
         value = sum(nums) / len(nums) if nums else None     # "Adds 5 to 9" searches on the average, as the site does
         key = re.sub(r"\+?-?\d+(?:\.\d+)?", "#", text).lower().strip()
-        tries = [(key, 1)]
+        tries = [(key, 1)] + ([(key[:-1], 1)] if key.endswith("s") else [])   # "Has 2 Charm Slots": site says Slot
         for a, b in (("reduced", "increased"), ("less", "more")):
             if a in key:
                 tries.append((key.replace(a, b), -1))
         group = KIND_GROUP.get(mod["kind"], "explicit")
-        local = bool(WEAPON_OR_ARMOUR.search(cls))
+        local = bool(WEAPON.search(cls) or ARMOUR.search(cls) and DEFENCE.search(key))
         for k, sign in tries:
             for cand in ([k + " (local)", k] if local else [k]):
                 ids = self.stats.get(cand)
@@ -228,9 +259,9 @@ CATALOG = Catalog()
 
 # ------------------------------------------------------------------ searches
 def build_query(item, base, filters=(), count=None):
-    """The trade search for an item: uniques by name, everything else by base type; filters = [(id, min, max)]
-    where an id 'prop.pdps' is one of the item's own numbers (DPS, armour...) and anything else a mod's stat. With
-    count, any `count` of the mods must match (the item's own numbers always must)."""
+    """The trade search for an item: uniques by name, everything else by base type; filters = [(id, min, max)] or
+    [(id, min, max, must)] where an id 'prop.pdps' is one of the item's own numbers (DPS, armour...) and anything else
+    a mod's stat. With count, any `count` of the mods not marked must have to match; the rest always must."""
     q = {"status": {"option": STATUS}, "filters": {}}
     if base:
         q["type"] = base
@@ -239,6 +270,7 @@ def build_query(item, base, filters=(), count=None):
     tf, misc = {}, {}
     if item["rarity"] in ("Rare", "Magic", "Normal") and not item["unid"]:
         tf["rarity"] = {"option": "nonunique"}
+    filters = [tuple(f) + (True,) * (4 - len(f)) for f in filters]
     mods = [f for f in filters if not f[0].startswith("prop.")]
     if item["rarity"] in ("Normal", "Magic") and not mods and item["ilvl"]:
         tf["ilvl"] = {"min": item["ilvl"]}                   # a plain base is worth its item level
@@ -250,17 +282,39 @@ def build_query(item, base, filters=(), count=None):
         misc["gem_level"] = {"min": item["gem_level"]}
     if item["mods"] and item["stack"] is None:               # corruption changes what an item is worth
         misc["corrupted"] = {"option": "true" if item["corrupted"] else "false"}
-    if item["tier"]:
-        q["filters"]["map_filters"] = {"filters": {"map_tier": {"min": item["tier"], "max": item["tier"]}}}
-    eq = {f[0][5:]: limits(f[1], f[2]) for f in filters if f[0].startswith("prop.")}
-    for key, part in (("type_filters", tf), ("misc_filters", misc), ("equipment_filters", eq)):
+    maps = {"map_tier": {"min": item["tier"], "max": item["tier"]}} if item["tier"] else {}
+    eq = {}
+    for f in filters:
+        key = f[0][5:]
+        if f[0].startswith("prop.") and key in MAP_PROPS:
+            maps["map_" + key] = limits(f[1], f[2])
+        elif f[0].startswith("prop."):
+            m = at_full_quality(item, key)
+            eq[key] = limits(*(None if v is None else rnd(v * m) for v, rnd in ((f[1], math.floor),
+                                                                                  (f[2], math.ceil))))
+    for key, part in (("type_filters", tf), ("misc_filters", misc), ("equipment_filters", eq), ("map_filters", maps)):
         if part:
             q["filters"][key] = {"filters": part}
     if mods:
-        flt = [{"id": sid, **({"value": limits(lo, hi)} if limits(lo, hi) else {})} for sid, lo, hi in mods]
-        q["stats"] = [{"type": "count", "value": {"min": count}, "filters": flt} if count else
-                      {"type": "and", "filters": flt}]
+        def flt(rows):
+            return [{"id": sid, **({"value": limits(lo, hi)} if limits(lo, hi) else {})} for sid, lo, hi, _ in rows]
+        must = [f for f in mods if f[3] or not count]
+        maybe = [f for f in mods if not (f[3] or not count)]
+        q["stats"] = ([{"type": "and", "filters": flt(must)}] if must else []) + (
+            [{"type": "count", "value": {"min": count}, "filters": flt(maybe)}] if maybe else [])
     return {"query": q, "sort": {"price": "asc"}}
+
+
+def at_full_quality(item, key):
+    """The site files armour, evasion, energy shield and physical DPS as if at 20% quality (checked on 82 listings):
+    the factor that turns the item's shown number into the site's."""
+    f = (100 + max(item["quality"], 20)) / (100 + item["quality"])
+    p = item["props"]
+    if key in ("ar", "ev", "es", "pdps"):
+        return f
+    if key == "dps" and p.get("dps"):
+        return (p.get("pdps", 0) * f + p.get("edps", 0)) / p["dps"]
+    return 1
 
 
 def limits(lo, hi):
@@ -354,34 +408,66 @@ def still_listed(listing_id, query_id):
 
 
 PROPS = (("dps", "Total DPS"), ("pdps", "Physical DPS"), ("edps", "Elemental DPS"), ("ar", "Armour"),
-         ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block chance"), ("spirit", "Spirit"))
+         ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block chance"), ("spirit", "Spirit"),
+         ("iir", "Item Rarity"), ("packsize", "Pack Size"), ("bonus", "Waystone Drop Chance"),
+         ("rare_monsters", "Monster Rarity"), ("magic_monsters", "Monster Effectiveness"))
+PERCENT = {"block", "iir", "packsize", "bonus", "rare_monsters", "magic_monsters"}
+MAP_PROPS = PERCENT - {"block"}                # searched with the site's map filters (map_iir...), not equipment ones
 # mods the item's own numbers already include: searching both would count them twice
 COVERED = {"dps": re.compile(r"^Adds \d+ to \d+ (Physical|Fire|Cold|Lightning) Damage$|"
                              r"^\d+% increased (Physical Damage|Attack Speed)$"),
            "def": re.compile(r"^(\+?\d+%? (increased|to) (maximum )?)(Armour|Evasion Rating|Energy Shield)"
-                             r"( and (Armour|Evasion|Energy Shield))?$")}
+                             r"( and (Armour|Evasion|Energy Shield))?$"),
+           "spirit": re.compile(r"^(\+\d+ to|\d+% increased) Spirit$")}
 
 
 def mod_list(item):
     """Everything the search could use: the item's own numbers (DPS, armour...) and its mods, as
     [{text, stat: (id, value) or None, kind}]. Two mods with the same stat (say two life mods) become one line with
     their total, the way the trade site counts them."""
-    out = [{"text": "%s %s" % (label, fmt_num(item["props"][key])), "stat": ("prop." + key, item["props"][key]),
-            "kind": "property"} for key, label in PROPS if item["props"].get(key)]
+    out = [{"text": "%s %s%s" % (label, fmt_num(v), "%" if key in PERCENT else ""), "stat": ("prop." + key, v),
+            "kind": "property", "tier": None, "weight": 3}
+           for key, label in PROPS for v in [item["props"].get(key)] if v]
+    base = CATALOG.base_of(item)
+    lines = [m["text"] for m in item["mods"]]
     first = {}
     for m in [] if item["unid"] else item["mods"]:
         hit = CATALOG.stat_for(m, item["cls"])
+        tier = values.tier(base, m["text"], m.get("tier"), lines) if m["kind"] not in BUILT_IN else None
         if hit and hit[0] in first and hit[1] is not None:
             earlier = out[first[hit[0]]]
             total = earlier["stat"][1] + hit[1]
             earlier["stat"] = (hit[0], total)
             if len(re.findall(r"\d+(?:\.\d+)?", earlier["text"])) == 1:
                 earlier["text"] = re.sub(r"\d+(?:\.\d+)?", "%g" % total, earlier["text"])
+            if tier and (not earlier["tier"] or tier[0] < earlier["tier"][0]):
+                earlier["tier"] = tier                 # two mods added up: the better of their tiers
             continue
         if hit:
             first[hit[0]] = len(out)
-        out.append({"text": m["text"], "stat": hit, "kind": m["kind"]})
-    return out
+        out.append({"text": m["text"], "stat": hit, "kind": m["kind"], "tier": tier,
+                    "weight": values.weight(item, m["text"])})
+    return total_resistance(out)
+
+
+ELEMENTAL = re.compile(r"^\+?\d+% to (Fire|Cold|Lightning|all Elemental) Resistances?$")
+
+
+def total_resistance(rows):
+    """Two or more elemental resistances become one row on the site's own total (all-res counts three times): buyers
+    want the total, so a fire + cold item is like a cold + lightning one."""
+    res = [i for i, m in enumerate(rows) if m["stat"] and m["stat"][1] is not None and ELEMENTAL.match(m["text"])]
+    if len(res) < 2:
+        return rows
+    parts = [rows[i] for i in res]
+    total = sum(p["stat"][1] * (3 if "all Elemental" in p["text"] else 1) for p in parts)
+    own = [p for p in parts if p["kind"] not in BUILT_IN]
+    row = {"text": "+%g%% total Elemental Resistance (%s)" % (total, ", ".join(
+               "all" if "all Elemental" in p["text"] else ELEMENTAL.match(p["text"]).group(1).lower() for p in parts)),
+           "stat": ("pseudo.pseudo_total_elemental_resistance", total), "kind": "explicit" if own else "implicit",
+           "tier": None,     # several mods: no one tier; ticked if any of them was worth it
+           "weight": max(p.get("weight", 0) for p in parts) if any(adds_value(p) for p in own) else -1}
+    return [row if i == res[0] else m for i, m in enumerate(rows) if i == res[0] or i not in res]
 
 
 def fmt_num(v):
@@ -394,7 +480,9 @@ BUILT_IN = {"implicit", "rune", "enchant"}     # come with the base or a socket,
 def default_choice(item, mods):
     """Which rows are ticked at first. Uniques: none (the name says enough). Weapons: the one DPS that matters
     (physical if it's most of it, elemental if that is, else the total), not the damage mods inside it. Armour: its
-    defences, not the mods inside them. Plus the item's own mods (not implicit, rune or enchant ones)."""
+    defences, not the mods inside them. Waystones: rarity, pack size and drop chance, no mods. Mods: the ones that
+    add value (values.py): the slot's key mods at any tier, other mods in the upper half of their tiers (or of unknown
+    tier); not junk, not low tiers, not implicit, rune or enchant mods."""
     if item["rarity"] == "Unique":
         return set()
     props = item["props"]
@@ -402,9 +490,10 @@ def default_choice(item, mods):
     if props.get("dps"):
         share = props.get("pdps", 0) / props["dps"]
         pick.add("pdps" if share >= 0.67 else "edps" if share <= 0.33 else "dps")
-    pick |= {k for k in ("ar", "ev", "es", "spirit") if props.get(k)}
+    pick |= {k for k in ("ar", "ev", "es", "spirit", "iir", "packsize", "bonus") if props.get(k)}
     covered = [COVERED["dps"]] if "pdps" in pick or "edps" in pick or "dps" in pick else []
     covered += [COVERED["def"]] if pick & {"ar", "ev", "es"} else []
+    covered += [COVERED["spirit"]] if "spirit" in pick else []
     chosen = set()
     for i, m in enumerate(mods):
         if not m["stat"]:
@@ -412,9 +501,21 @@ def default_choice(item, mods):
         if m["kind"] == "property":
             if m["stat"][0][5:] in pick:
                 chosen.add(i)
-        elif m["kind"] not in BUILT_IN and not any(c.match(m["text"]) for c in covered):
+        elif item.get("tier"):
+            continue              # a waystone's monster mods hardly move its price: its tier and bonuses do
+        elif m["kind"] not in BUILT_IN and not any(c.match(m["text"]) for c in covered) and adds_value(m):
             chosen.add(i)
     return chosen
+
+
+def adds_value(m):
+    w, g = m.get("weight", 0), values.grade(m.get("tier"))
+    return w >= 3 or (w >= 0 and g in ("top", "good", None))
+
+
+def is_key(m):
+    """Always required in an automatic search: the item's own numbers and the slot's price-setting mods."""
+    return m["kind"] == "property" or m.get("weight", 0) >= 3
 
 
 def band_text(ratio):
@@ -436,21 +537,20 @@ def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
     def filters(r, rows=None):
         return {i: bounds[i] if i in bounds else value_band(mods[i]["stat"][1], r) for i in sorted(rows or chosen)}
 
-    props = {i for i in chosen if mods[i]["kind"] == "property"}
-    n = len(chosen) - len(props)
-    own = " + its own numbers" if props else ""
+    keys = {i for i in chosen if is_key(mods[i])}
+    others = chosen - keys
+    n = len(others)
     if auto and chosen:
-        # first try: the item's numbers and its mods (any n-1 of them with 3+); if nothing at all turns up, one
-        # looser try: just its numbers (DPS, armour: what mostly prices a weapon or armour), else any n-2 mods
-        first = (ratio, n - 1 if n >= 3 else None, None,
-                 ("any %d of %d mods" % (n - 1, n) if n >= 3 else "%d mod%s" % (n, "" if n == 1 else "s"))
-                 + own + ", %s of yours" % band_text(ratio))
-        steps = [first]
-        if props and n:
-            steps.append((ratio - 0.1, None, props, "its own numbers only, %s of yours" % band_text(ratio - 0.1)))
-        elif n >= 3:
-            steps.append((ratio - 0.1, n - 2, None, "any %d of %d mods, %s of yours" % (n - 2, n,
-                                                                                         band_text(ratio - 0.1))))
+        # first try: the key mods (and the item's own numbers) all, the other good mods all, or any n-1 of them
+        # with 3+; if nothing at all turns up, one looser try with just the key ones (or the best two mods)
+        parts = (["%d key" % len(keys)] if keys else []) + (
+            ["any %d of %d other mods" % (n - 1, n)] if n >= 3 else ["%d other" % n] if n else [])
+        steps = [(ratio, n - 1 if n >= 3 else None, None, " + ".join(parts) + ", %s of yours" % band_text(ratio))]
+        best = sorted(chosen, key=lambda i: (-mods[i].get("weight", 0), (mods[i].get("tier") or (99,))[0]))
+        loose = keys or set(best[:2])
+        if loose != chosen:
+            steps.append((ratio - 0.1, None, loose, "%s only, %s of yours" % (
+                "key mods" if keys else "best %d mods" % len(loose), band_text(ratio - 0.1))))
     elif chosen:
         what = "%d filter%s" % (len(chosen), "" if len(chosen) == 1 else "s")
         steps = [(ratio, None, None, what + (", your values" if bounds else ", %s of yours" % band_text(ratio)))]
@@ -461,7 +561,8 @@ def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
     result = body = used = used_filters = None
     for r, count, rows, what in steps:
         used_filters = filters(r, rows)
-        body = build_query(item, base, [(mods[i]["stat"][0], *used_filters[i]) for i in used_filters], count)
+        body = build_query(item, base, [(mods[i]["stat"][0], *used_filters[i], i in keys or not auto or not count)
+                                        for i in used_filters], count)
         result, used = search(league, body), what
         if result.get("total"):              # any listing will do: each costs a search from the shared limit
             break

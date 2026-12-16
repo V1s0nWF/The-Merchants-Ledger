@@ -1,32 +1,33 @@
 {
  "files": {
-  "appraiser/__init__.py": "955e23381685984aa15fb515acc62cb4686ad3ba2942fab001f4e9d6c5cd6cde",
-  "appraiser/appraise.py": "ef6cddc1c24f7e7bce46618491becceceb53ff4acb94cd22f3e88efb87459784",
+  "appraiser/__init__.py": "32f76f02100b60af1b53fb2a1d4c0a984e0b15b682746062274cc6e966921e50",
+  "appraiser/appraise.py": "3eda94ccd8516819fea534162ba7ae319203943445ad8789fc115d5912e45b5e",
   "appraiser/ed25519.py": "b262eddbbfd7d01815cc9e65dae087078102d15f8a791415b79c89695eab9d6a",
-  "appraiser/items.py": "efda3d66266bcf171f4b819c8e4045b4e0751e209815ac66ac379e782d030169",
+  "appraiser/items.py": "68586b4f9352ce9a68b773e96d3e52afed53181846acfad70bd5d2b0243b3add",
   "appraiser/net.py": "b9e1b7b5b6d20ff4becc5ff264c786bf0f43bcd479d988598e6f239350055ccf",
   "appraiser/scout.py": "4a018be254b2e621229f73dffe3ab11efd915cf0c551158cd717fd6ffed98642",
   "appraiser/store.py": "b28550a3497c134f9472268df7963a5d30d2ae759a4cdbf6de0dc8b117f8dbed",
-  "appraiser/trade.py": "0529a2ca3a76b3d97026eecbc34f111bf885c7a633001e03a51481f090e99878",
+  "appraiser/tiers_data.py": "70fdd9f7dcf74797914b525ec291a1adf18d868c36fa21b76de81c3b9624d6c4",
+  "appraiser/trade.py": "61227ce0ad3ef8fe61fb70c6c93596664c4bfebcd6469ed81999acec4478942f",
   "appraiser/tray.py": "faf7b199754baa0f347c0c60bbb30031d39c104ad68c65045a42039895b4e634",
-  "appraiser/ui.py": "b8608e92568a16827172a2b496e58a3db917440eb543869e6713e013d7a23ac9",
+  "appraiser/ui.py": "10f3978bcbba699e42d768cb5fb42b8906cad918cf28b854365697a617aa9096",
   "appraiser/updater.py": "3b7d05407deb25dbef1fee7dec98993551520fb420a359ccd7499bb6d11df324",
+  "appraiser/values.py": "34759d58e1dcd26f2795e4760aac6b5e465dc40e57b20c92c21ccf9882421b2f",
   "appraiser/winapi.py": "01bba094a582f5010adc80af01bc17158c14cbf9458133491a81a849982f736a",
   "assets/appraiser.ico": "5c855e5a9ff908e2b567cc5e2d40264004d9659251f195bde67b51a5f5c3c615",
   "launcher.py": "4edf51dbeaf7528e107d3b513aa9f0030a6b0faaed7dd35ff365a41f2df8bd93",
-  "poe2_appraiser.py": "12dd9f0a07df159de0e235cb9974b7bc10bd2a491d6f8e596c827184890d8414",
+  "poe2_appraiser.py": "dbd4aa6bb6e8fcfefc31dd4d64cf403144f70d01a95a9863757d58832efde6b9",
   "update.json": "f86ec39143ecd9a82c44739a6d9463282287b84f4ce87ce6dd63ccda281c257f"
  },
  "notes": [
-  "Prices are the cheapest listing like yours: each mod is searched within a band around your roll, so far better items no longer inflate the price.",
-  "Tick or untick mods in the pop-up, or press Edit values to type your own min and max for any row (like Exiled Exchange 2), then search again.",
-  "Weapons and armour are searched by their own DPS, armour, evasion and energy shield; corrupted and unidentified items are compared like for like.",
-  "The cheapest listings show under the price: click one and the app checks it's still for sale first. Trade links never expire.",
-  "Uniques and currency show where poe2scout's price is heading.",
-  "Ctrl+Space opens the settings: league, prices, recent checks, the pop-up's look, Start with Windows.",
-  "Far fewer trade searches per check (one for most items), with the searches left shown in the pop-up.",
-  "A smoother pop-up in The Tenno Collective's style, and many fixes."
+  "Mod tiers count: each mod shows its tier (hover for 'tier X of Y'), and the mods buyers want for each slot are picked to search on, low tiers and junk left out. Ctrl+Alt+C gives the exact tiers.",
+  "No more waiting minutes for the trade site's limit: searches are spaced out a few seconds as you near it, with a countdown, and run by themselves.",
+  "The item's own DPS or armour, evasion and energy shield show in bold under its name.",
+  "Truer prices: armour and physical DPS are compared at 20% quality like the trade site does, two or more resistances are searched as one total, and accuracy, crit and attack speed on gear match the right stat.",
+  "Waystones are priced on their tier, item rarity, pack size and drop chance.",
+  "The tick boxes stay still while searching, and ticking waits 1.5 s (or your setting) so several ticks cost one search.",
+  "Tiers for jewels, flasks and charms, and many fixes."
  ],
- "published": "2026-12-16T00:04:56+00:00",
- "version": "0.2.0"
+ "published": "2026-12-16T07:56:18+00:00",
+ "version": "0.3.0"
 }

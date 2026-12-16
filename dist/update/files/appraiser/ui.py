@@ -13,7 +13,8 @@ import webbrowser
 
 from . import APP_NAME, NOTICE, VERSION
 from .appraise import fmt
-from .trade import value_band
+from . import values
+from .trade import fmt_num, value_band
 
 
 def fit(text, font, width):
@@ -32,6 +33,20 @@ def number(text):
         return float(text.strip().replace(",", "."))
     except ValueError:
         return None
+
+
+def item_totals(p):
+    """'214.2 DPS  ·  115.6 physical  ·  98.6 elemental' or 'Armour 888  ·  Energy Shield 342', '' for neither."""
+    dps = ["%s DPS" % fmt_num(p["dps"])] if p.get("dps") else []
+    if p.get("pdps") and p.get("edps"):              # only worth splitting when it has both
+        dps += ["%s physical" % fmt_num(p["pdps"]), "%s elemental" % fmt_num(p["edps"])]
+    defs = ["%s %s%s" % (label, fmt_num(p[key]), "%" if key == "block" else "") for key, label in
+            (("ar", "Armour"), ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block"), ("spirit", "Spirit"))
+            if p.get(key)]
+    defs += ["%s +%d%%" % (label, p[key]) for key, label in (("iir", "Rarity"), ("packsize", "Pack Size"),
+                                                             ("bonus", "Drop Chance")) if p.get(key)]
+    return "  ·  ".join(dps + defs)
+
 
 BG, PANEL, HOVER, FG, FG2, DIM, LINE = "#0b0f15", "#101722", "#18222f", "#e8edf3", "#a9b4c2", "#6f7c8c", "#1f2833"
 GOOD, WARN, BAD = "#5fd38d", "#f2b84b", "#f2647a"
@@ -98,15 +113,24 @@ class Popup:
         self.draw(item, None, text, spinning=not failed)
         self.appear(keep_open=not failed)
 
-    def busy(self, text="Checking the market..."):
-        """A mod was ticked: same pop-up, with a spinner where the verdict was."""
+    def busy(self, text="Searching...", spinning=True):
+        """A mod was ticked: the same pop-up, the verdict box saying a search is coming or running."""
         if self.r:
-            self.draw(self.r["item"], self.r, text)
+            self.draw(self.r["item"], self.r, text, spinning)
             self.hide_at = time.monotonic() + 30
+
+    def waiting(self, item, text):
+        """A search held back by the trade site's limit: say how long, in place, if this item is still shown."""
+        if self.item is item and not self.editing and self.visible:
+            self.draw(item, self.r, text, spinning=False)
+            if self.r:
+                self.hide_at = time.monotonic() + 30
 
     def show_result(self, r, on_toggle, on_live=None, on_search=None, on_listing=None):
         was_editing = self.editing
         self.end_edit(refocus=was_editing)             # a search from the editor: back to the game
+        if self.r and self.r["item"] is r["item"] and self.r.get("trend") and not r.get("trend"):
+            r = dict(r, trend=self.r["trend"])        # the item's price trend outlives a re-search: keep its line
         self.r, self.item, self.on_toggle, self.on_live = dict(r), r["item"], on_toggle, on_live
         self.on_search, self.on_listing, self.notes = on_search, on_listing, {}
         self.draw(r["item"], self.r)
@@ -191,6 +215,7 @@ class Popup:
     def draw(self, item, r, status=None, spinning=True, cap=None, compact=False):
         """Draw the whole pop-up. If it would be taller than the screen, draw it again more compactly: mods on one
         line each, then fewer listings (they're all on the trade site anyway)."""
+        self.compact = compact
         c = self.c
         c.delete("all")
         self.spin = None
@@ -218,6 +243,10 @@ class Popup:
         if bits:
             t = c.create_text(tx, y, anchor="nw", text="  ·  ".join(bits), font=F["tiny"], fill=DIM, width=inner)
             y = c.bbox(t)[3]
+        totals = item_totals(item["props"])
+        if totals:                                     # the item's own DPS / defences, as the game shows them
+            t = c.create_text(tx, y + 3 * k, anchor="nw", text=totals, font=F["rowb"], fill=FG, width=inner)
+            y = c.bbox(t)[3]
         flags = (("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
                  ("unid", "UNIDENTIFIED", WARN))
         badges = [(label, col) for flag, label, col in flags if item.get(flag)]
@@ -226,10 +255,10 @@ class Popup:
             y = self.badges(tx, y + 5 * k, badges, F, k)
         y += 12 * k
 
-        # the price, big, with the other currencies beside it
-        if r and r.get("money"):
-            ex, _, rest = r["money"].partition(" · ")
-            v = c.create_text(pad, y, anchor="nw", text=ex, font=F["value"], fill=FG)
+        # the price, big, with the other currencies beside it ("—" without one, so the rows below never move)
+        if r:
+            ex, _, rest = r["money"].partition(" · ") if r.get("money") else ("—", "", "")
+            v = c.create_text(pad, y, anchor="nw", text=ex, font=F["value"], fill=FG2 if status else FG)
             b = c.bbox(v)
             c.create_text(b[2] + 12 * k, b[3] - 6 * k, anchor="sw", text=rest.replace(" · ", "   "),
                           font=F["text"], fill=acc2)
@@ -243,8 +272,33 @@ class Popup:
                 y += 16 * k
             y += 4 * k
 
-        # the verdict as a soft pill, or a spinner while checking
-        if status:
+        # the verdict as a soft pill. Its size never changes: while a new search runs the same pill says so, and the
+        # notes that change with each search sit at the bottom, so the tick boxes below never move under the mouse.
+        if r:
+            kind, text = r["verdict"]
+            title, _, detail = text.partition(": ")
+            col = VERDICT[kind] if not status else FG2
+            x0 = pad + 12 * k
+            if status:
+                if spinning:
+                    self.spin = (c.create_arc(x0, y + 8 * k, x0 + 11 * k, y + 19 * k, start=0, extent=270,
+                                              style="arc", outline=acc, width=max(2, round(1.8 * k))), 0)
+                    self.animate()
+                head = status.upper()
+            else:
+                head = {"market": "▲", "vendor": "▼", "keep": "◆"}.get(kind, "?") + "  " + title.upper()
+            t1 = c.create_text(x0 + (18 * k if status and spinning else 0), y + 8 * k, anchor="nw", text=head,
+                               font=F["head"], fill=col)
+            line = fit(detail[:1].upper() + detail[1:], F["tiny"], inner - 24 * k) if detail else " "
+            t2 = c.create_text(x0, c.bbox(t1)[3] + 3 * k, anchor="nw", text=line, font=F["tiny"],
+                               fill=DIM if status else FG2)
+            yy = c.bbox(t2)[3]
+            pill_col = VERDICT[kind] if not status else LINE
+            pill = c.create_polygon(rounded(pad, y, W - pad, yy + 8 * k, 8 * k), smooth=True,
+                                    fill=blend(BG, pill_col, 0.13), outline=blend(BG, pill_col, 0.45))
+            c.tag_lower(pill)
+            y = yy + 16 * k
+        elif status:                                   # the first check of an item: no price yet
             if spinning:
                 self.spin = (c.create_arc(pad, y, pad + 14 * k, y + 14 * k, start=0, extent=270, style="arc",
                                           outline=acc, width=max(2, round(2 * k))), 0)
@@ -252,27 +306,6 @@ class Popup:
             t = c.create_text(pad + (22 * k if spinning else 0), y + 7 * k, anchor="w", text=status, font=F["text"],
                               fill=FG2 if spinning else WARN)
             y = max(c.bbox(t)[3], y + 14 * k) + 8 * k
-        elif r:
-            kind, text = r["verdict"]
-            col = VERDICT[kind]
-            title, _, detail = text.partition(": ")
-            mark = {"market": "▲", "vendor": "▼", "keep": "◆"}.get(kind, "?")
-            t1 = c.create_text(pad + 12 * k, y + 8 * k, anchor="nw", text=mark + "  " + title.upper(), font=F["head"],
-                               fill=col)
-            yy = c.bbox(t1)[3] + 2 * k
-            if detail:
-                t2 = c.create_text(pad + 12 * k, yy, anchor="nw", text=detail[:1].upper() + detail[1:],
-                                   font=F["tiny"], fill=FG2, width=inner - 24 * k)
-                yy = c.bbox(t2)[3]
-            pill = c.create_polygon(rounded(pad, y, W - pad, yy + 8 * k, 8 * k), smooth=True,
-                                    fill=blend(BG, col, 0.13), outline=blend(BG, col, 0.35))
-            c.tag_lower(pill)
-            y = yy + 16 * k
-
-        # notes under the verdict
-        for line, col in ([(l, DIM) for l in r["lines"]] + ([(r["error"], WARN)] if r["error"] else [])) if r else []:
-            t = c.create_text(pad, y, anchor="nw", text=line, font=F["tiny"], fill=col, width=inner)
-            y = c.bbox(t)[3] + 2 * k
 
         # mods: tick to search again
         if r and r["mods"]:
@@ -308,6 +341,14 @@ class Popup:
             y += 4 * k
             self.panel(pad, top, W - pad, y, k)
 
+        # notes about this search (they change with each one, so they sit down here)
+        notes = ([(l, DIM) for l in r["lines"]] + ([(r["error"], WARN)] if r["error"] else [])) if r else []
+        if notes:
+            y += 10 * k
+            for line, col in notes:
+                t = c.create_text(pad + 2 * k, y, anchor="nw", text=line, font=F["tiny"], fill=col, width=inner)
+                y = c.bbox(t)[3] + 2 * k
+
         # footer: open on the trade site, league and source
         if r:
             y += 12 * k
@@ -341,7 +382,6 @@ class Popup:
                 return self.draw(item, r, status, spinning, cap, compact=True)
             if rows:
                 return self.draw(item, r, status, spinning, len(rows) - 1, compact=True)
-        self.compact = compact
         shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
                                  tags=("shape",))
         c.tag_lower(shape)
@@ -377,13 +417,20 @@ class Popup:
                                                     self.c.configure(cursor="")))
 
     def row_box(self, tag, y0, y1, W, pad, k, action):
-        """A row that lights up under the mouse and does something when clicked."""
+        """A row that lights up under the mouse and does something when clicked. Items tagged <tag>_hover show only
+        while the mouse is on the row, in place of those tagged <tag>_rest."""
         c = self.c
         box = c.create_polygon(rounded(pad + 4 * k, y0, W - pad - 4 * k, y1, 5 * k), smooth=True, fill=PANEL,
                                outline="", tags=(tag,))
         c.tag_lower(box)
-        c.tag_bind(tag, "<Enter>", lambda e: (c.itemconfigure(box, fill=HOVER), c.configure(cursor="hand2")))
-        c.tag_bind(tag, "<Leave>", lambda e: (c.itemconfigure(box, fill=PANEL), c.configure(cursor="")))
+
+        def lit(on):
+            c.itemconfigure(box, fill=HOVER if on else PANEL)
+            c.configure(cursor="hand2" if on else "")
+            c.itemconfigure(tag + "_hover", state="normal" if on else "hidden")
+            c.itemconfigure(tag + "_rest", state="hidden" if on else "normal")
+        c.tag_bind(tag, "<Enter>", lambda e: lit(True))
+        c.tag_bind(tag, "<Leave>", lambda e: lit(False))
         c.tag_bind(tag, "<Button-1>", lambda e: action())
 
     def edit_buttons(self, y, F, W, pad, k, acc):
@@ -405,25 +452,41 @@ class Popup:
         return y1 + 9 * k
 
     def mod_row(self, i, m, on, y, F, W, pad, k, acc, acc2, used=None):
+        """[tick] [tier] mod text ........ searched range. A gold dot marks the slot's key mods."""
         c = self.c
         tag = "mod%d" % i
-        x = pad + 12 * k
+        x = pad + 14 * k
+        tx = x + 46 * k                                # the text starts after the tick box and the tier column
+        room = 150 * k if self.editing else 58 * k
         text = m["text"] if len(m["text"]) <= 54 else m["text"][:52] + "…"
         if self.compact:                               # one line each, cut to fit beside the values
-            text = fit(text, F["row"], W - 2 * pad - (150 if self.editing else 100) * k - 20 * k)
+            text = fit(text, F["row"], W - pad - tx - room)
         if not m["stat"]:
-            t = c.create_text(x + 20 * k, y + 3 * k, anchor="nw", text=text + "  (not searchable)", font=F["row"],
-                              fill=DIM, width=W - 2 * pad - 40 * k)
+            t = c.create_text(tx, y + 3 * k, anchor="nw", text=text, font=F["row"], fill=DIM,
+                              width=W - pad - tx - 12 * k)
+            c.create_text(x, y + 4 * k, anchor="nw", text="–", font=F["row"], fill=DIM)
             return c.bbox(t)[3] + 4 * k
-        s = 12 * k
-        c.create_polygon(rounded(x, y + 4 * k, x + s, y + 4 * k + s, 3 * k), smooth=True, tags=(tag,),
-                               fill=acc if on else PANEL, outline=acc if on else DIM)
+        if m.get("weight", 0) >= 3 and m["kind"] != "property":   # the mod that sets the price on this item
+            c.create_oval(pad + 4 * k, y + 8 * k, pad + 8 * k, y + 12 * k, fill=WARN, outline="", tags=(tag,))
+        s_ = 12 * k
+        c.create_polygon(rounded(x, y + 4 * k, x + s_, y + 4 * k + s_, 3 * k), smooth=True, tags=(tag,),
+                         fill=acc if on else PANEL, outline=acc if on else DIM)
         if on:
-            c.create_line(x + 3 * k, y + 4 * k + s * .55, x + s * .42, y + 4 * k + s * .8, x + s - 2.5 * k,
-                          y + 4 * k + s * .25, fill=BG, width=max(2, round(1.8 * k)), tags=(tag,))
-        room = 150 * k if self.editing else 100 * k
-        t = c.create_text(x + 20 * k, y + 3 * k, anchor="nw", text=text, font=F["row"], fill=FG if on else DIM,
-                          width=W - 2 * pad - room, tags=(tag,))
+            c.create_line(x + 3 * k, y + 4 * k + s_ * .55, x + s_ * .42, y + 4 * k + s_ * .8, x + s_ - 2.5 * k,
+                          y + 4 * k + s_ * .25, fill=BG, width=max(2, round(1.8 * k)), tags=(tag,))
+        tier = m.get("tier")
+        if tier and tier[0] and tier[1] != 1:          # the tier as a small chip (not for single-tier mods)
+            grade = values.grade(tier)
+            colour = {"top": WARN, "good": FG2}.get(grade, DIM)
+            chip = c.create_text(x + 20 * k + 10 * k, y + 5 * k, anchor="n", text="T%d" % tier[0], font=F["tag"],
+                                 fill=colour, tags=(tag,))
+            x0, y0, x1, y1 = c.bbox(chip)
+            c.create_polygon(rounded(x0 - 4 * k, y0 - 1 * k, x1 + 4 * k, y1 + 1 * k, 3 * k), smooth=True,
+                             fill=blend(PANEL, colour, 0.15), outline=blend(PANEL, colour, 0.5), tags=(tag,))
+            c.tag_raise(chip)
+        weak = m.get("weight", 0) < 0 or values.grade(tier) == "low"
+        t = c.create_text(tx, y + 3 * k, anchor="nw", text=text, font=F["row"],
+                          fill=FG if on else (DIM if weak else FG2), width=W - pad - tx - room, tags=(tag,))
         right = W - pad - 12 * k
         if self.editing:                               # min and max boxes, filled with what was searched
             lo, hi = used if used else value_band(m["stat"][1], float(self.settings.get("roll_percent", 80)) / 100)
@@ -441,14 +504,16 @@ class Popup:
                 boxes.append(e)
             self.entries[i] = (boxes[1], boxes[0])
         else:
-            label = []
-            if m.get("kind", "explicit") not in ("explicit", "property"):
-                label.append(m["kind"])
             if on and used and any(v is not None for v in used):
-                label.append("–".join("" if v is None else "%g" % v for v in used))
-            if label:
-                c.create_text(right, y + 5 * k, anchor="ne", text="  ·  ".join(label), font=F["tiny"],
-                              fill=acc2 if on else DIM, tags=(tag,))
+                shown = "–".join("" if v is None else "%g" % v for v in used)
+                c.create_text(right, y + 5 * k, anchor="ne", text=shown, font=F["tiny"], fill=acc2,
+                              tags=(tag, tag + "_rest"))
+            elif m.get("kind", "explicit") not in ("explicit", "property"):
+                c.create_text(right, y + 5 * k, anchor="ne", text=m["kind"], font=F["tiny"], fill=DIM,
+                              tags=(tag, tag + "_rest"))
+            if tier and tier[0] and tier[1] and tier[1] > 1:   # on hover: the tier out of how many
+                c.create_text(right, y + 5 * k, anchor="ne", text="tier %d of %d" % tier, font=F["tiny"], fill=FG2,
+                              state="hidden", tags=(tag, tag + "_hover"))
         y1 = max(c.bbox(t)[3] + 4 * k, y + (26 * k if self.editing else 0))
         self.row_box(tag, y, y1, W, pad, k, lambda: self.flip(i))
         return y1
@@ -653,8 +718,13 @@ class Settings:
         left.pack(side="left", fill="y", anchor="n", padx=(0, 18))
         right.pack(side="left", fill="y", anchor="n")
         self.recent(left, acc)
-        self.group(left, "Colour", [("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"),
-                                     self.set_theme)], acc, colours=True)
+        self.group(left, "Look", [
+            ("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"), self.set_theme, True),
+            ("Size", None, [(v, "%d%%" % v) for v in (90, 100, 115, 130)], int(s.get("scale", 100)),
+             lambda v: self.app.set_setting("scale", v)),
+            ("Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
+             lambda v: self.app.set_setting("opacity", v)),
+        ], acc)
         self.group(left, "App", [("Start with Windows", "Starts in the tray when you sign in.",
                                   [(True, "On"), (False, "Off")], self.app.starts_with_windows(),
                                   self.app.set_start_with_windows)], acc)
@@ -674,10 +744,9 @@ class Settings:
              int(s.get("listings", 5)), lambda v: self.app.set_setting("listings", v)),
             ("Stays for", "Longer while the mouse is on it.", [(v, "%g s" % v) for v in (2, 3, 5, 8)],
              float(s.get("popup_seconds", 3)), lambda v: self.app.set_setting("popup_seconds", v)),
-            ("Size", None, [(v, "%d%%" % v) for v in (90, 100, 115, 130)], int(s.get("scale", 100)),
-             lambda v: self.app.set_setting("scale", v)),
-            ("Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
-             lambda v: self.app.set_setting("opacity", v)),
+            ("Wait after a tick", "Before searching again, so several ticks cost one search.",
+             [(v, "%g s" % v) for v in (1, 1.5, 2, 3)], float(s.get("tick_wait", 1.5)),
+             lambda v: self.app.set_setting("tick_wait", v)),
         ], acc)
         foot = tk.Frame(self.top, bg=BG, padx=22, pady=14)
         foot.pack(fill="x")
@@ -718,8 +787,8 @@ class Settings:
         tk.Label(parent, text=title.upper(), bg=BG, fg=acc, font=(HEAD, 8, "bold")).pack(anchor="w", pady=(10, 4))
         box = tk.Frame(parent, bg=PANEL, padx=14, pady=6, highlightthickness=1, highlightbackground=LINE)
         box.pack(fill="x")
-        for name, hint, options, current, apply in rows:
-            self.choice(box, name, hint, options, current, apply, acc, colours)
+        for name, hint, options, current, apply, *own in rows:   # a 6th item: this row's chips are colours
+            self.choice(box, name, hint, options, current, apply, acc, own[0] if own else colours)
 
     def choice(self, parent, title, hint, options, current, apply, acc, colours=False):
         box = tk.Frame(parent, bg=PANEL, pady=6)
