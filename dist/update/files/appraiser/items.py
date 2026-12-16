@@ -3,9 +3,23 @@ import re
 
 TAG = re.compile(r"\s*\((implicit|rune|enchant|crafted|fractured|desecrated)\)$", re.I)
 RANGE = re.compile(r"(-?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")   # 56(50-59)
-FLAGS = {"Corrupted": "corrupted", "Unidentified": "unid", "Mirrored": "mirrored"}
+FLAGS = {"Corrupted": "corrupted", "Unidentified": "unid", "Mirrored": "mirrored", "Fractured Item": "fractured"}
 UNUSABLE = "You cannot use this item"            # "You cannot use this item. Its stats will be ignored"
-HELP_TEXT = re.compile(r"^(Place into|Right click|Shift click|Can be used|Travel to|This item|Use this)", re.I)
+HELP_TEXT = re.compile(r"^(Place into|Right click|Shift click|Can be used|Travel to|This item|Use this|"
+                       r"Used automatically|Can only hold)", re.I)
+DAMAGE = re.compile(r"^(Physical|Elemental|Fire|Cold|Lightning) Damage: (.+)")
+DEFENCE = {"Armour": "ar", "Evasion Rating": "ev", "Energy Shield": "es", "Block chance": "block", "Spirit": "spirit"}
+PROPERTY = re.compile(r"^(%s): (\d+)" % "|".join(DEFENCE))
+
+
+def finish_props(item, phys, ele, aps):
+    """Weapon DPS from the item's own lines (they already include its local mods and quality)."""
+    props = item["props"]
+    if aps and (phys or ele):
+        props["pdps"], props["edps"] = round(phys * aps, 1), round(ele * aps, 1)
+        props["dps"] = round(props["pdps"] + props["edps"], 1)
+    for key in [k for k, v in props.items() if not v]:
+        del props[key]
 
 
 def mod_header(line):
@@ -33,10 +47,11 @@ def parse_item(text):
     if not lines or not lines[0].startswith("Item Class: "):
         return None
     item = {"cls": lines[0][12:].strip(), "rarity": "", "name": "", "base": "", "ilvl": 0, "quality": 0,
-            "sockets": 0, "req": 1, "gem_level": None, "tier": None, "stack": None, "corrupted": False,
-            "unid": False, "mirrored": False, "unusable": False, "mods": []}
+            "gem_level": None, "tier": None, "stack": None, "corrupted": False, "unid": False, "mirrored": False,
+            "fractured": False, "mods": [], "props": {}}
     names, head, seen_ilvl, in_mods, meta, section = [], True, False, False, {}, []
     gem = "Gem" in item["cls"]
+    phys = ele = aps = 0.0
 
     def close_section():
         # A unique's flavour text has no numbers and no mod tags: leave it out.
@@ -47,7 +62,6 @@ def parse_item(text):
 
     for line in lines[1:]:
         if line.startswith(UNUSABLE):                  # the game's warning on gear you can't equip yet
-            item["unusable"] = True
             continue
         if line.startswith("----"):
             close_section()
@@ -87,20 +101,30 @@ def parse_item(text):
         if m:
             item["quality"] = int(m.group(1))
             continue
-        if line.startswith("Sockets: "):
-            item["sockets"] = len(line[9:].split())
-            continue
         m = re.match(r"^Level: (\d+)", line)
         if m and gem:
             item["gem_level"] = int(m.group(1))
             continue
-        m = re.match(r"^(?:Requires: )?Level:? (\d+)", line)
-        if m:
-            item["req"] = int(m.group(1))
+        if re.match(r"^(Requires: )?Level:? \d+|^Sockets: ", line):   # requirements and sockets: not priced
             continue
+        if not in_mods:                                # weapon and armour numbers, above the item level
+            m = DAMAGE.match(line)
+            if m:
+                avg = sum((int(a) + int(b)) / 2 for a, b in re.findall(r"(\d+)-(\d+)", m.group(2)))
+                phys, ele = (phys + avg, ele) if m.group(1) == "Physical" else (phys, ele + avg)
+                continue
+            m = re.match(r"^Attacks per Second: ([\d.]+)", line)
+            if m:
+                aps = float(m.group(1))
+                continue
+            m = PROPERTY.match(line)
+            if m:
+                item["props"][DEFENCE[m.group(1)]] = int(m.group(2))
+                continue
         if (in_mods or meta or TAG.search(line)) and not HELP_TEXT.match(line):
             section.append(make_mod(line, meta))
     close_section()
+    finish_props(item, phys, ele, aps)
     item["name"] = names[0] if names else ""
     item["base"] = names[1] if len(names) > 1 else item["name"]
     return item

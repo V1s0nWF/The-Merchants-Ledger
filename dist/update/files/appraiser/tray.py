@@ -1,5 +1,5 @@
-"""Notification-area (tray) icon: left-click opens the last trade search, right-click for league, sell price,
-updates and Quit.
+"""Notification-area (tray) icon: left-click opens the settings, right-click for the last trade search, updates and
+Quit.
 
 Plain user32/shell32 through ctypes on its own thread with its own message loop.
 """
@@ -26,8 +26,7 @@ TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
 MF_STRING, MF_SEPARATOR = 0, 0x800
 CALLBACK = WM_APP + 7
 ICON = Path(__file__).resolve().parent.parent / "assets" / "appraiser.ico"
-MF_POPUP, MF_CHECKED, MF_GRAYED = 0x10, 0x8, 0x1
-THRESHOLDS = (1, 3, 5, 10, 25, 50)
+MF_GRAYED = 0x1
 
 
 class WNDCLASSEXW(ctypes.Structure):
@@ -128,19 +127,10 @@ class Tray:
 
     def _menu(self):
         menu = user32.CreatePopupMenu()
-        leagues, threshold = user32.CreatePopupMenu(), user32.CreatePopupMenu()
-        for i, name in enumerate(self.app.leagues[:20]):
-            user32.AppendMenuW(leagues, MF_STRING | (MF_CHECKED if name == self.app.league else 0), 100 + i, name)
-        now = float(self.app.settings.get("sell_threshold_ex", 3))
-        for i, ex in enumerate(THRESHOLDS):
-            user32.AppendMenuW(threshold, MF_STRING | (MF_CHECKED if ex == now else 0), 200 + i, f"{ex} Exalted")
-        user32.AppendMenuW(menu, MF_STRING | (0 if self.app.last_link else MF_GRAYED), 1, "Open the last trade search")
-        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(menu, MF_POPUP, leagues, f"League: {self.app.league or '...'}")
-        user32.AppendMenuW(menu, MF_POPUP, threshold, f"Worth selling from: {now:g} Exalted")
-        for cid, text in ((0, None), (3, "Check for updates"), (6, "Open the data folder"), (0, None),
-                          (4, f"Quit {APP_NAME}")):
-            user32.AppendMenuW(menu, MF_SEPARATOR if text is None else MF_STRING, cid, text)
+        for cid, text in ((7, "Settings\tCtrl+Space"), (1, "Open the last trade search"), (0, None),
+                          (3, "Check for updates"), (6, "Open the data folder"), (0, None), (4, f"Quit {APP_NAME}")):
+            grey = MF_GRAYED if cid == 1 and not self.app.last_link else 0
+            user32.AppendMenuW(menu, MF_SEPARATOR if text is None else MF_STRING | grey, cid, text)
         pt = W.POINT()
         user32.GetCursorPos(ctypes.byref(pt))
         user32.SetForegroundWindow(self.hwnd)  # so the menu closes when you click elsewhere
@@ -152,10 +142,8 @@ class Tray:
     def _command(self, cmd):
         if cmd == 1 and self.app.last_link:
             webbrowser.open(self.app.last_link)
-        elif 100 <= cmd < 100 + len(self.app.leagues):
-            self.app.set_league(self.app.leagues[cmd - 100])
-        elif 200 <= cmd < 200 + len(THRESHOLDS):
-            self.app.set_setting("sell_threshold_ex", THRESHOLDS[cmd - 200])
+        elif cmd == 7:
+            self.app.ui.put(("settings", None))
         elif cmd == 6:
             store.ensure_dirs()
             os.startfile(str(store.HOME))
@@ -169,7 +157,7 @@ class Tray:
             if msg == CALLBACK:
                 event = lparam & 0xFFFF
                 if event == WM_LBUTTONUP:
-                    self._command(1)
+                    self._command(7)
                 elif event in (WM_RBUTTONUP, WM_CONTEXTMENU):
                     self._menu()
                 return 0

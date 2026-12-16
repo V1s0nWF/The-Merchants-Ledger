@@ -1,25 +1,32 @@
 {
  "files": {
-  "appraiser/__init__.py": "5532cb7c1f11a943d066fe2c108358edd464ccc4e87d4e1af0750287084b2502",
-  "appraiser/appraise.py": "aff18906855b52b3fc8cb05323755aed4d7de18720ec8190f22029be3455b038",
+  "appraiser/__init__.py": "955e23381685984aa15fb515acc62cb4686ad3ba2942fab001f4e9d6c5cd6cde",
+  "appraiser/appraise.py": "ef6cddc1c24f7e7bce46618491becceceb53ff4acb94cd22f3e88efb87459784",
   "appraiser/ed25519.py": "b262eddbbfd7d01815cc9e65dae087078102d15f8a791415b79c89695eab9d6a",
-  "appraiser/items.py": "8cdea9e63fcb66dd2ecafc7e7f509dc6334ff717a483134be41936e6871a324f",
-  "appraiser/net.py": "259b4cfb3b16d59f2f7e068036b35f2258d562242edd6f9c638c45cfa374443b",
-  "appraiser/scout.py": "bc67da1764158038779a055be389782f1e859ddf4a6a1914e0ab13bfee8d8ef3",
+  "appraiser/items.py": "efda3d66266bcf171f4b819c8e4045b4e0751e209815ac66ac379e782d030169",
+  "appraiser/net.py": "b9e1b7b5b6d20ff4becc5ff264c786bf0f43bcd479d988598e6f239350055ccf",
+  "appraiser/scout.py": "4a018be254b2e621229f73dffe3ab11efd915cf0c551158cd717fd6ffed98642",
   "appraiser/store.py": "b28550a3497c134f9472268df7963a5d30d2ae759a4cdbf6de0dc8b117f8dbed",
-  "appraiser/trade.py": "ab7e5698941c35eb4b5760a6ca69cef87d82cb446975377371b9bb1a53f95748",
-  "appraiser/tray.py": "13167b30ecd669f3ad0c1c02d92087f7246fb851487449a1e9f96d7d7fd4b509",
-  "appraiser/ui.py": "610247393f20225dbf3388a1e14529dbf05c6209d863f4bfe06207718a525bad",
+  "appraiser/trade.py": "0529a2ca3a76b3d97026eecbc34f111bf885c7a633001e03a51481f090e99878",
+  "appraiser/tray.py": "faf7b199754baa0f347c0c60bbb30031d39c104ad68c65045a42039895b4e634",
+  "appraiser/ui.py": "b8608e92568a16827172a2b496e58a3db917440eb543869e6713e013d7a23ac9",
   "appraiser/updater.py": "3b7d05407deb25dbef1fee7dec98993551520fb420a359ccd7499bb6d11df324",
-  "appraiser/winapi.py": "7384a83e4a23948bf8086527e59a247312f87a902ea59133682eb6f084203814",
+  "appraiser/winapi.py": "01bba094a582f5010adc80af01bc17158c14cbf9458133491a81a849982f736a",
   "assets/appraiser.ico": "5c855e5a9ff908e2b567cc5e2d40264004d9659251f195bde67b51a5f5c3c615",
   "launcher.py": "4edf51dbeaf7528e107d3b513aa9f0030a6b0faaed7dd35ff365a41f2df8bd93",
-  "poe2_appraiser.py": "5908c84733c96906757f458cef2a5d5446b98e5fa661ceaf1cbddf59ea6657a1",
+  "poe2_appraiser.py": "12dd9f0a07df159de0e235cb9974b7bc10bd2a491d6f8e596c827184890d8414",
   "update.json": "f86ec39143ecd9a82c44739a6d9463282287b84f4ce87ce6dd63ccda281c257f"
  },
  "notes": [
-  "Fixed: the price pop-up never appeared in the game (it was drawn but left invisible)."
+  "Prices are the cheapest listing like yours: each mod is searched within a band around your roll, so far better items no longer inflate the price.",
+  "Tick or untick mods in the pop-up, or press Edit values to type your own min and max for any row (like Exiled Exchange 2), then search again.",
+  "Weapons and armour are searched by their own DPS, armour, evasion and energy shield; corrupted and unidentified items are compared like for like.",
+  "The cheapest listings show under the price: click one and the app checks it's still for sale first. Trade links never expire.",
+  "Uniques and currency show where poe2scout's price is heading.",
+  "Ctrl+Space opens the settings: league, prices, recent checks, the pop-up's look, Start with Windows.",
+  "Far fewer trade searches per check (one for most items), with the searches left shown in the pop-up.",
+  "A smoother pop-up in The Tenno Collective's style, and many fixes."
  ],
- "published": "2026-12-15T21:59:55+00:00",
- "version": "0.1.1"
+ "published": "2026-12-16T00:04:56+00:00",
+ "version": "0.2.0"
 }

@@ -4,15 +4,16 @@ One price check is at most a few searches plus one fetch of the 10 cheapest list
 requests are allowed (X-Rate-Limit-Ip, e.g. "5:10:60" = 5 searches per 10 s, else a 60 s lockout); the Limiter keeps
 under those numbers with one request to spare, and a 429 makes it wait as long as Retry-After says.
 """
+import calendar
+import math
+import http.client
 import json
 import re
-import statistics
 import threading
 import time
 import urllib.error
-import urllib.request
 from collections import deque
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from . import net, store
 
@@ -31,25 +32,28 @@ class Busy(Exception):
     """The trade site asked us to wait (or we would break its limit by asking now)."""
 
     def __init__(self, seconds):
-        super().__init__(f"The trade site asks to wait {int(seconds) + 1} s")
+        super().__init__(f"Trade site limit reached: try again in {int(seconds) + 1} s")
         self.seconds = seconds
 
 
 class Limiter:
+    """Keeps this app under the trade site's limits. It counts its own requests, and also reads how much of the limit
+    is used by everything on this internet connection (the site's -State headers: a browser tab, a second copy of
+    the app), because breaking the limit locks the whole connection out, the player's browser included."""
+
     def __init__(self):
         self.rules = {k: list(v) for k, v in DEFAULT_RULES.items()}
         self.sent = {k: deque() for k in DEFAULT_RULES}
-        self.blocked_until = 0.0
+        self.hold_until = {k: 0.0 for k in DEFAULT_RULES}
+        self.state = {}               # policy -> (when, [(hits, period, used)]) from the site's last answer
         self.lock = threading.Lock()
 
-    def wait_turn(self, policy, max_wait=8):
+    def wait_turn(self, policy, max_wait=15):   # a short wait beats a failed check
         """Sleep until one more request keeps us under every rule (with one to spare). Raises Busy if that's long."""
         with self.lock:
             now = time.monotonic()
-            if self.blocked_until > now:
-                raise Busy(self.blocked_until - now)
+            wait = self.hold_until[policy] - now
             sent = self.sent[policy]
-            wait = 0.0
             for hits, period in self.rules[policy]:
                 recent = [t for t in sent if now - t < period]
                 if len(recent) >= max(hits - 1, 1):
@@ -63,37 +67,95 @@ class Limiter:
                 sent.popleft()
 
     def learn(self, policy, headers):
-        """Use the limits the site states in its answer."""
-        text = headers.get("X-Rate-Limit-Ip") or headers.get("X-Rate-Limit-Account")
-        if text:
-            rules = [(int(h), int(p)) for h, p, _ in (r.split(":") for r in text.split(",")) if int(p) <= 3600]
-            if rules:
-                self.rules[policy] = rules
+        """Use the limits the site states in its answer, and how much of them is already used."""
+        text = headers.get("X-Rate-Limit-Ip")
+        state = headers.get("X-Rate-Limit-Ip-State")
+        if not text:
+            return
+        rules = [tuple(int(n) for n in r.split(":")) for r in text.split(",")]
+        self.rules[policy] = [(h, p) for h, p, _ in rules if p <= 3600]
+        if not state:
+            return
+        used_now = [tuple(int(n) for n in r.split(":")) for r in state.split(",")]
+        self.state[policy] = (time.monotonic(), [(h, p, u[0]) for (h, p, _), u in zip(rules, used_now)])
+        hold = 0
+        for (hits, period, _), (used, _, locked) in zip(rules, (tuple(int(n) for n in r.split(":"))
+                                                               for r in state.split(","))):
+            if locked:
+                hold = max(hold, locked)
+            elif used >= hits - 1:
+                # shortcut: waits the whole period, not until the oldest request expires (the site doesn't say when)
+                hold = max(hold, period)
+        if hold:
+            self.hold_until[policy] = max(self.hold_until[policy], time.monotonic() + hold)
 
-    def penalise(self, seconds):
-        self.blocked_until = max(self.blocked_until, time.monotonic() + seconds)
+    def budget(self, policy="search"):
+        """(searches left before the limit, the limit, its period in seconds) for the tightest rule right now, from
+        the site's last count plus our own requests since; None before the first answer."""
+        if policy not in self.state:
+            return None
+        when, rules = self.state[policy]
+        now, best = time.monotonic(), None
+        for hits, period, used in rules:
+            if now - when >= period:
+                used = 0
+            used += sum(1 for t in self.sent[policy] if t > when and now - t < period)
+            left = max(0, hits - used)
+            if best is None or left < best[0]:
+                best = (left, hits, period)
+        return best
+
+    def penalise(self, policy, seconds):
+        self.hold_until[policy] = max(self.hold_until[policy], time.monotonic() + seconds)
 
 
 LIMITER = Limiter()
+
+
+_conn, _conn_lock = None, threading.Lock()
+
+
+def _send(method, path, data, timeout):
+    """One request over a kept-open connection (a new TLS handshake costs ~50 ms a request). A connection the site
+    closed while idle is reopened once; nothing reached the site on it, so nothing is counted twice."""
+    global _conn
+    headers = {"User-Agent": net.UA, "Accept": "application/json", "Content-Type": "application/json"}
+    with _conn_lock:
+        for attempt in (1, 2):
+            if _conn is None:
+                _conn = http.client.HTTPSConnection(urlparse(SITE).hostname, timeout=timeout)
+            try:
+                _conn.request(method, path, body=data, headers=headers)
+                r = _conn.getresponse()
+                return r.status, r.headers, r.read()
+            except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError):
+                _conn.close()
+                _conn = None
+                if attempt == 2:
+                    raise
+            except (OSError, http.client.HTTPException):
+                _conn.close()
+                _conn = None
+                raise
 
 
 def call(policy, url, body=None, timeout=20):
     """GET (or POST JSON) on the trade site within its limits. Returns the decoded JSON answer."""
     LIMITER.wait_turn(policy)
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": net.UA, "Accept": "application/json",
-                                                          "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            LIMITER.learn(policy, r.headers)
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        e.close()
-        if e.code == 429:
-            wait = float(e.headers.get("Retry-After") or 60)
-            LIMITER.penalise(wait)
-            raise Busy(wait) from e
-        raise
+    status, headers, raw = _send("POST" if data else "GET", url[len(SITE):], data, timeout)
+    LIMITER.learn(policy, headers)
+    if status == 429:
+        wait = float(headers.get("Retry-After") or 60)
+        LIMITER.penalise(policy, wait)
+        raise Busy(wait)
+    if status >= 400:                                 # e.g. 400 "Unknown item base type": say what the site said
+        try:
+            reason = json.loads(raw)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            reason = "HTTP %d" % status
+        raise OSError("trade site: %s" % reason)
+    return json.loads(raw)
 
 
 # ------------------------------------------------------------------ the site's own lists (cached)
@@ -111,14 +173,17 @@ class Catalog:
             if self.stats:
                 return
             leagues, _ = net.cached_json(f"{SITE}/api/trade2/data/leagues", "trade-leagues.json", 6 * 3600)
-            self.leagues = [x["id"] for x in leagues.get("result", []) if x.get("realm") == "poe2"]
             stats, _ = net.cached_json(f"{SITE}/api/trade2/data/stats", "trade-stats.json", 24 * 3600)
+            items, _ = net.cached_json(f"{SITE}/api/trade2/data/items", "trade-items.json", 24 * 3600)
+            index = {}
             for group in stats.get("result", []):
                 for e in group.get("entries", []):
-                    self.stats.setdefault(e["text"].lower(), {})[group["id"]] = e["id"]
-            items, _ = net.cached_json(f"{SITE}/api/trade2/data/items", "trade-items.json", 24 * 3600)
+                    index.setdefault(e["text"].lower(), {})[group["id"]] = e["id"]
             bases = {e["type"] for g in items.get("result", []) for e in g.get("entries", []) if e.get("type")}
+            # all three or none: half-loaded lists would stick until a restart
+            self.leagues = [x["id"] for x in leagues.get("result", []) if x.get("realm") == "poe2"]
             self.bases = sorted(bases, key=len, reverse=True)
+            self.stats = index
 
     def default_league(self):
         """The current challenge league (not Hardcore, not Standard), else the first one."""
@@ -162,104 +227,248 @@ CATALOG = Catalog()
 
 
 # ------------------------------------------------------------------ searches
-def build_query(item, base, stats=None, count=None, ratio=0.8):
-    """The trade search for an item: uniques by name, everything else by base type and mods."""
+def build_query(item, base, filters=(), count=None):
+    """The trade search for an item: uniques by name, everything else by base type; filters = [(id, min, max)]
+    where an id 'prop.pdps' is one of the item's own numbers (DPS, armour...) and anything else a mod's stat. With
+    count, any `count` of the mods must match (the item's own numbers always must)."""
     q = {"status": {"option": STATUS}, "filters": {}}
     if base:
         q["type"] = base
-    if item["rarity"] == "Unique":
+    if item["rarity"] == "Unique" and not item["unid"]:   # unidentified: the copy shows only the base
         q["name"] = item["name"]
-    elif item["rarity"] in ("Rare", "Magic", "Normal") and not item["unid"]:
-        q["filters"]["type_filters"] = {"filters": {"rarity": {"option": "nonunique"}}}
-    tf = q["filters"].setdefault("type_filters", {"filters": {}})["filters"]
+    tf, misc = {}, {}
+    if item["rarity"] in ("Rare", "Magic", "Normal") and not item["unid"]:
+        tf["rarity"] = {"option": "nonunique"}
+    mods = [f for f in filters if not f[0].startswith("prop.")]
+    if item["rarity"] in ("Normal", "Magic") and not mods and item["ilvl"]:
+        tf["ilvl"] = {"min": item["ilvl"]}                   # a plain base is worth its item level
+    if item["unid"]:
+        misc["identified"] = {"option": "false"}
+        if item["ilvl"]:
+            tf["ilvl"] = {"min": item["ilvl"]}
     if item["gem_level"]:
-        q["filters"]["misc_filters"] = {"filters": {"gem_level": {"min": item["gem_level"]}}}
+        misc["gem_level"] = {"min": item["gem_level"]}
+    if item["mods"] and item["stack"] is None:               # corruption changes what an item is worth
+        misc["corrupted"] = {"option": "true" if item["corrupted"] else "false"}
     if item["tier"]:
         q["filters"]["map_filters"] = {"filters": {"map_tier": {"min": item["tier"], "max": item["tier"]}}}
-    if item["rarity"] in ("Normal", "Magic") and not stats and item["ilvl"]:
-        tf["ilvl"] = {"min": item["ilvl"]}                   # a plain base is worth its item level
-    if not tf:
-        q["filters"].pop("type_filters")
-    if stats:
-        flt = []
-        for sid, value in stats:
-            f = {"id": sid}
-            if value is not None:
-                f["value"] = {"min": round(value * ratio, 1)} if value > 0 else {"max": round(value * ratio, 1)}
-            flt.append(f)
-        group = {"type": "count", "value": {"min": count}, "filters": flt} if count else {"type": "and",
-                                                                                          "filters": flt}
-        q["stats"] = [group]
+    eq = {f[0][5:]: limits(f[1], f[2]) for f in filters if f[0].startswith("prop.")}
+    for key, part in (("type_filters", tf), ("misc_filters", misc), ("equipment_filters", eq)):
+        if part:
+            q["filters"][key] = {"filters": part}
+    if mods:
+        flt = [{"id": sid, **({"value": limits(lo, hi)} if limits(lo, hi) else {})} for sid, lo, hi in mods]
+        q["stats"] = [{"type": "count", "value": {"min": count}, "filters": flt} if count else
+                      {"type": "and", "filters": flt}]
     return {"query": q, "sort": {"price": "asc"}}
 
 
+def limits(lo, hi):
+    return {k: v for k, v in (("min", lo), ("max", hi)) if v is not None}
+
+
+def value_band(value, ratio):
+    """(min, max) around a roll: 80% -> 80-120% of it, so the listings are items like yours, not better ones."""
+    if value is None:
+        return None, None
+    near, far = value * ratio, value * (2 - ratio)
+    lo, hi = (near, far) if value > 0 else (far, near)
+    step = 1 if abs(value) >= 20 else 0.1                # rounded outwards, so your own roll is always inside
+    return round(math.floor(lo / step + 1e-9) * step, 1), round(math.ceil(hi / step - 1e-9) * step, 1)
+
+
+CACHE_FOR = 900               # an identical search within 15 minutes reuses its answer: searches are the scarce part
+_cache = {}
+
+
+def cached(key, make):
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_FOR:
+        return hit[1]
+    value = make()
+    _cache[key] = (time.monotonic(), value)
+    for k in [k for k, (t, _) in _cache.items() if time.monotonic() - t > CACHE_FOR]:
+        del _cache[k]
+    return value
+
+
 def search(league, body):
-    return call("search", f"{SITE}/api/trade2/search/poe2/{quote(league)}", body)
+    return cached(("search", league, json.dumps(body, sort_keys=True)),
+                  lambda: call("search", f"{SITE}/api/trade2/search/poe2/{quote(league)}", body))
 
 
 def fetch(result):
     ids = result.get("result", [])[:10]
     if not ids:
         return []
-    data = call("fetch", f"{SITE}/api/trade2/fetch/{','.join(ids)}?query={result['id']}")
+    data = cached(("fetch", result["id"]),
+                  lambda: call("fetch", f"{SITE}/api/trade2/fetch/{','.join(ids)}?query={result['id']}"))
     return [r for r in data.get("result", []) if r]
 
 
-def listing_prices(listings, rates):
-    """Each listing's price in Exalted Orbs (listings in a currency we can't value are left out)."""
-    out = []
+def ago(iso):
+    """'2026-12-16T05:10:00Z' -> '3h' (how long a listing has been up)."""
+    try:
+        secs = time.time() - calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError):
+        return ""
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if secs >= size:
+            return "%d%s" % (secs // size, unit)
+    return "now"
+
+
+def listing_rows(listings, rates):
+    """The fetched listings, cheapest first: price in Exalted (None if we can't value its currency), the price as
+    listed, the seller and how long ago it was listed."""
+    rows = []
     for r in listings:
-        price = (r.get("listing") or {}).get("price") or {}
-        rate = rates.get(price.get("currency"))
-        if rate and price.get("amount"):
-            out.append(price["amount"] * rate)
-    return sorted(out)
+        lst = r.get("listing") or {}
+        price = lst.get("price") or {}
+        rate, amount = rates.get(price.get("currency")), price.get("amount")
+        rows.append({"id": r.get("id"), "ex": amount * rate if rate and amount else None,
+                     "price": "%g %s" % (amount, price.get("currency", "")) if amount else "?",
+                     "seller": (lst.get("account") or {}).get("name", ""), "when": ago(lst.get("indexed"))})
+    return sorted(rows, key=lambda x: (x["ex"] is None, x["ex"] or 0))
 
 
 def estimate(prices):
-    """A fair asking price from the cheapest listings: their median, skipping the single cheapest when there are
-    enough of them (one very low listing is often bait or already sold)."""
-    if not prices:
+    """What the item can sell for: the cheapest listing found. The search finds items like yours (each mod within a
+    band around your roll), and Instant Buyout prices are real (anyone can pay them now), so nobody pays more for
+    yours than for the cheapest of those. Pricier listings are wishful asking prices."""
+    return min(prices) if prices else None
+
+
+def link(league, body):
+    """A trade site link that carries the search itself, so it never expires: the site runs it when opened."""
+    return "%s/trade2/search/poe2/%s?q=%s" % (SITE, quote(league), quote(json.dumps(body, separators=(",", ":"))))
+
+
+def still_listed(listing_id, query_id):
+    """Is a listing still up? True, False (sold or removed), or None (couldn't tell). One fetch, no search."""
+    try:
+        data = call("fetch", f"{SITE}/api/trade2/fetch/{listing_id}?query={query_id}")
+    except (Busy, OSError, ValueError):
         return None
-    use = prices[1:] if len(prices) >= 4 else prices
-    return statistics.median(use)
+    return bool([r for r in data.get("result", []) if r])
 
 
-def link(league, result):
-    return f"{SITE}/trade2/search/poe2/{quote(league)}/{result['id']}"
+PROPS = (("dps", "Total DPS"), ("pdps", "Physical DPS"), ("edps", "Elemental DPS"), ("ar", "Armour"),
+         ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block chance"), ("spirit", "Spirit"))
+# mods the item's own numbers already include: searching both would count them twice
+COVERED = {"dps": re.compile(r"^Adds \d+ to \d+ (Physical|Fire|Cold|Lightning) Damage$|"
+                             r"^\d+% increased (Physical Damage|Attack Speed)$"),
+           "def": re.compile(r"^(\+?\d+%? (increased|to) (maximum )?)(Armour|Evasion Rating|Energy Shield)"
+                             r"( and (Armour|Evasion|Energy Shield))?$")}
 
 
-def price_item(item, league, rates):
-    """Search the trade site for an item. Returns a dict with total, prices (Exalted), what was searched and a link,
-    or None if nothing could be searched. Rares widen step by step until a few matches turn up."""
+def mod_list(item):
+    """Everything the search could use: the item's own numbers (DPS, armour...) and its mods, as
+    [{text, stat: (id, value) or None, kind}]. Two mods with the same stat (say two life mods) become one line with
+    their total, the way the trade site counts them."""
+    out = [{"text": "%s %s" % (label, fmt_num(item["props"][key])), "stat": ("prop." + key, item["props"][key]),
+            "kind": "property"} for key, label in PROPS if item["props"].get(key)]
+    first = {}
+    for m in [] if item["unid"] else item["mods"]:
+        hit = CATALOG.stat_for(m, item["cls"])
+        if hit and hit[0] in first and hit[1] is not None:
+            earlier = out[first[hit[0]]]
+            total = earlier["stat"][1] + hit[1]
+            earlier["stat"] = (hit[0], total)
+            if len(re.findall(r"\d+(?:\.\d+)?", earlier["text"])) == 1:
+                earlier["text"] = re.sub(r"\d+(?:\.\d+)?", "%g" % total, earlier["text"])
+            continue
+        if hit:
+            first[hit[0]] = len(out)
+        out.append({"text": m["text"], "stat": hit, "kind": m["kind"]})
+    return out
+
+
+def fmt_num(v):
+    return "%g" % v if v < 1000 else "%d" % v
+
+
+BUILT_IN = {"implicit", "rune", "enchant"}     # come with the base or a socket, not what makes the item special
+
+
+def default_choice(item, mods):
+    """Which rows are ticked at first. Uniques: none (the name says enough). Weapons: the one DPS that matters
+    (physical if it's most of it, elemental if that is, else the total), not the damage mods inside it. Armour: its
+    defences, not the mods inside them. Plus the item's own mods (not implicit, rune or enchant ones)."""
+    if item["rarity"] == "Unique":
+        return set()
+    props = item["props"]
+    pick = set()
+    if props.get("dps"):
+        share = props.get("pdps", 0) / props["dps"]
+        pick.add("pdps" if share >= 0.67 else "edps" if share <= 0.33 else "dps")
+    pick |= {k for k in ("ar", "ev", "es", "spirit") if props.get(k)}
+    covered = [COVERED["dps"]] if "pdps" in pick or "edps" in pick or "dps" in pick else []
+    covered += [COVERED["def"]] if pick & {"ar", "ev", "es"} else []
+    chosen = set()
+    for i, m in enumerate(mods):
+        if not m["stat"]:
+            continue
+        if m["kind"] == "property":
+            if m["stat"][0][5:] in pick:
+                chosen.add(i)
+        elif m["kind"] not in BUILT_IN and not any(c.match(m["text"]) for c in covered):
+            chosen.add(i)
+    return chosen
+
+
+def band_text(ratio):
+    return "%d-%d%%" % (round(ratio * 100), round((2 - ratio) * 100)) if ratio < 1 else "100%"
+
+
+def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
+    """Search the trade site for an item. chosen = the row indexes the player ticked (all must match); None =
+    automatic: with 3+ mods ticked, any n-1 of them (one search finds most), and only if nothing at all turns up,
+    any n-2 with rolls 10% looser. bounds = {row: (min, max)} the player typed in. Returns a dict, or None if there
+    is nothing to search on."""
     CATALOG.load()
     base = CATALOG.known(CATALOG.base_of(item))
-    mods = [] if item["rarity"] == "Unique" or item["unid"] else item["mods"]
-    stats = []
-    for m in mods:
-        hit = CATALOG.stat_for(m, item["cls"])
-        if hit and hit[0] not in [s for s, _ in stats]:
-            stats.append(hit)
-    steps = [(stats, None, 0.8, "all %d mods, rolls at least 80%%" % len(stats))] if stats else []
-    if len(stats) >= 3:
-        steps.append((stats, len(stats) - 1, 0.7, "any %d of %d mods, rolls at least 70%%" % (len(stats) - 1,
-                                                                                             len(stats))))
-        steps.append((stats, len(stats) - 2, 0.6, "any %d of %d mods, rolls at least 60%%" % (len(stats) - 2,
-                                                                                             len(stats))))
-    if not steps and not base and item["rarity"] != "Unique":
+    mods = mod_list(item)
+    auto = chosen is None
+    chosen = default_choice(item, mods) if auto else {i for i in chosen if i < len(mods) and mods[i]["stat"]}
+    bounds = bounds or {}
+
+    def filters(r, rows=None):
+        return {i: bounds[i] if i in bounds else value_band(mods[i]["stat"][1], r) for i in sorted(rows or chosen)}
+
+    props = {i for i in chosen if mods[i]["kind"] == "property"}
+    n = len(chosen) - len(props)
+    own = " + its own numbers" if props else ""
+    if auto and chosen:
+        # first try: the item's numbers and its mods (any n-1 of them with 3+); if nothing at all turns up, one
+        # looser try: just its numbers (DPS, armour: what mostly prices a weapon or armour), else any n-2 mods
+        first = (ratio, n - 1 if n >= 3 else None, None,
+                 ("any %d of %d mods" % (n - 1, n) if n >= 3 else "%d mod%s" % (n, "" if n == 1 else "s"))
+                 + own + ", %s of yours" % band_text(ratio))
+        steps = [first]
+        if props and n:
+            steps.append((ratio - 0.1, None, props, "its own numbers only, %s of yours" % band_text(ratio - 0.1)))
+        elif n >= 3:
+            steps.append((ratio - 0.1, n - 2, None, "any %d of %d mods, %s of yours" % (n - 2, n,
+                                                                                         band_text(ratio - 0.1))))
+    elif chosen:
+        what = "%d filter%s" % (len(chosen), "" if len(chosen) == 1 else "s")
+        steps = [(ratio, None, None, what + (", your values" if bounds else ", %s of yours" % band_text(ratio)))]
+    elif base or item["rarity"] == "Unique":
+        steps = [(ratio, None, None, "name and base" if item["rarity"] == "Unique" else "base type only")]
+    else:
         return None                                   # nothing to search on
-    if not steps:
-        steps = [(None, None, 0.8, "name and base" if item["rarity"] == "Unique" else "base type")]
-    result, used = None, ""
-    for flt, count, ratio, what in steps:
-        result = search(league, build_query(item, base, flt, count, ratio))
-        used = what
-        if result.get("total", 0) >= 3:
+    result = body = used = used_filters = None
+    for r, count, rows, what in steps:
+        used_filters = filters(r, rows)
+        body = build_query(item, base, [(mods[i]["stat"][0], *used_filters[i]) for i in used_filters], count)
+        result, used = search(league, body), what
+        if result.get("total"):              # any listing will do: each costs a search from the shared limit
             break
-    listings = fetch(result) if result and result.get("total") else []
-    return {"total": result.get("total", 0) if result else 0, "prices": listing_prices(listings, rates),
-            "searched": used, "link": link(league, result) if result else None,
-            "unmatched": len(mods) - len(stats)}
+    rows = listing_rows(fetch(result) if result.get("total") else [], rates)
+    return {"total": result.get("total", 0), "rows": rows, "prices": [x["ex"] for x in rows if x["ex"] is not None],
+            "searched": used, "link": link(league, body), "query_id": result.get("id"), "mods": mods,
+            "chosen": set(used_filters), "filters": used_filters}
 
 
 def guarded(fn, *args):
@@ -270,4 +479,7 @@ def guarded(fn, *args):
         return None, str(e)
     except (OSError, ValueError, urllib.error.URLError) as e:
         store.log_error(f"trade search failed: {e}")
-        return None, "Trade site didn't answer: %s" % e
+        text = str(e)
+        if text.startswith("trade site:"):           # the site said what was wrong: show that
+            return None, "T" + text[1:]
+        return None, "Trade site didn't answer: " + text
