@@ -223,6 +223,18 @@ def model_for(league, cls):
     return m
 
 
+def warm(league):
+    """Train every class's model now (about a second each), so a price check doesn't wait for it. Run off the
+    window's thread: at start and each hour."""
+    db = market.connect()
+    try:
+        classes = [c for (c,) in db.execute("SELECT DISTINCT cls FROM listing WHERE league=?", (league,))]
+    finally:
+        db.close()
+    for cls in classes:
+        model_for(league, cls)
+
+
 # ------------------------------------------------------------------ the player's item, in the database's terms
 def item_row(item, stat_for, quality_factor):
     """A copied item (items.parse_item) as a database row: stat_for(mod) -> (stat id, value) or None, as the trade

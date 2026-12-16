@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from appraiser import APP_NAME, NOTICE, appraise, items, store, trade, ui, winapi
+from appraiser import APP_NAME, NOTICE, appraise, items, model, store, trade, ui, winapi
 from appraiser.scout import Scout
 from appraiser.tray import Tray
 from appraiser.updater import Updater
@@ -50,9 +50,16 @@ class App:
         self.scout.refresh(self.league)
 
     def keep_fresh(self):
-        """Load the data, then fresh poe2scout prices every hour for as long as the app runs."""
+        """Load the data, then fresh poe2scout prices every hour for as long as the app runs; the price models are
+        trained here too, so a price check never waits for one."""
         self.load_data()
-        while not self._stop.wait(3600):
+        while True:
+            try:
+                model.warm(self.league)
+            except Exception as e:                        # a damaged database mustn't stop the price refresh
+                store.log_error("training the price models failed", e)
+            if self._stop.wait(3600):
+                return
             self.scout.refresh(self.league)
 
     def set_league(self, league):
