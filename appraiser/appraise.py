@@ -1,9 +1,10 @@
 """Turn a copied item into a price and a verdict: keep it, sell it on the market, or vendor it."""
 import calendar
+import sqlite3
 import time
 from urllib.parse import quote
 
-from . import store, trade, values
+from . import model, store, trade, values
 
 
 def money(ex, rates):
@@ -49,6 +50,22 @@ def verdict(item, value, threshold, listed=False):
     if value >= threshold:
         return "market", "Sell it: %s." % worth
     return "vendor", "Vendor it: %s (under %s ex)." % (worth, fmt(threshold))
+
+
+def model_guess(item, league, rates):
+    """(Exalted, listings it learned from, typical error factor) from the price model (model.py), or None when the
+    app hasn't seen enough of this item class yet."""
+    try:
+        m = model.model_for(league, item["cls"])
+        if not m or not rates.get("divine"):
+            return None
+        row = model.item_row(item, lambda mod: trade.CATALOG.stat_for(mod, item["cls"]),
+                             lambda key: trade.at_full_quality(item, key))
+        ex = model.estimate(m, row, rates["divine"])[0]
+        return ex, m.n, (m.error or {}).get("blend")
+    except (sqlite3.Error, OSError, ValueError, ZeroDivisionError, OverflowError) as e:
+        store.log_error(f"price model: {e}")
+        return None
 
 
 def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=False, bounds=None):
@@ -97,6 +114,18 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
                 out["lines"].append("Only %d like it for sale: take the price as a rough guide" % found["total"])
             if not found["total"]:
                 out["lines"].append("None listed right now")
+    if item["rarity"] == "Rare" and not item["unid"] and not item["tier"] and use_trade:
+        guess = model_guess(item, league, rates)
+        if guess:
+            ex, n, err = guess
+            out["model"] = guess
+            usually = " (usually within ×%.1f)" % err if err else ""
+            if out["value"] is None:                         # nothing like it listed: the model's estimate stands in
+                out["value"], out["source"] = ex, "model"
+                out["lines"].append("Estimated from %d %s listings the app has seen%s" % (n, item["cls"].lower(),
+                                                                                         usually))
+            else:
+                out["lines"].append("Market model: about %s ex%s" % (fmt(ex), usually))
     if out["value"] is None and entry:                       # nothing listed now: what it sold for before
         hist = scout.history(league, entry["ItemId"]) if entry.get("ItemId") else []
         if hist:

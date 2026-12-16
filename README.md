@@ -18,6 +18,11 @@ in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
   listings** or tick a mod, and the pop-up shows how many searches are left.
 - **[poe2scout](https://poe2scout.com)** for currency, gems, runes and other stackables, uniques, exchange rates,
   and, when nothing is listed right now, for what the item sold for before.
+- **The app's own market model** for rares: every listing a price check fetches is saved on your PC (mods, values,
+  tiers, price; sellers only as a short hash). A model per item class learns from them what each mod and pairs of
+  mods are worth, in Divine Orbs so the Exalted Orb's inflation doesn't skew it, recent listings counting most. It
+  shows as "Market model: about X ex", and stands in when nothing like your item is listed. It needs about 40
+  listings of a class before it gives an estimate.
 
 In the pop-up:
 

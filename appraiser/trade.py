@@ -9,13 +9,14 @@ import math
 import http.client
 import json
 import re
+import sqlite3
 import threading
 import time
 import urllib.error
 from collections import deque
 from urllib.parse import quote, urlparse
 
-from . import net, store, values
+from . import market, net, store, values
 
 SITE = "https://www.pathofexile.com"
 STATUS = "securable"                     # "Instant Buyout" listings: the price you could actually pay now
@@ -28,6 +29,11 @@ KIND_GROUP = {"implicit": "implicit", "rune": "rune", "enchant": "enchant", "fra
 # Learned from the site's own headers; these are the values it sent on 2026-12-16.
 DEFAULT_RULES = {"search": [(5, 10), (15, 60), (30, 300)], "fetch": [(12, 4), (16, 12), (50, 300)],
                  "data": [(10, 10)]}
+# A rule the site doesn't publish: on 2026-12-16/17 the 11th search within 5-7 minutes was refused for 600 s three
+# times, while the published counts (X-Rate-Limit-Ip-State) said 7 of 30 per 5 minutes. Probably a bot filter in front
+# of the site for non-browser clients. shortcut: (10, 600) is the guess from those refusals; Limiter.learn_hidden()
+# tightens it from any further refusal and remembers that.
+HIDDEN = {"search": (10, 600)}
 
 
 class Busy(Exception):
@@ -36,6 +42,10 @@ class Busy(Exception):
     def __init__(self, seconds):
         super().__init__(f"Trade site limit reached: try again in {int(seconds) + 1} s")
         self.seconds = seconds
+
+
+class Superseded(Exception):
+    """A search waiting its turn gave way to a newer request (raised from Limiter.on_wait)."""
 
 
 class Limiter:
@@ -50,8 +60,24 @@ class Limiter:
         self.state = {}               # policy -> (when, [(hits, period, used)]) from the site's last answer
         self.lock = threading.Lock()
         self.on_wait = None           # (thread id, fn(seconds)): told each second while that thread waits its turn
+        saved = store.load("trade-limits.json", {})
+        self.hidden = dict(HIDDEN, **{k: tuple(v) for k, v in saved.items() if isinstance(v, list) and len(v) == 2})
 
-    def wait_turn(self, policy, max_wait=30):
+    def learn_hidden(self, policy, wait, headers):
+        """The site refused a request although its published counts allowed it: a rule it doesn't publish. Take the
+        number of our requests in that window as its limit (one fewer was allowed), keep the tighter rule, save it."""
+        period = max(600, int(wait))
+        now = time.monotonic()
+        n = sum(1 for t in self.sent[policy] if now - t < period)
+        old = self.hidden.get(policy)
+        if n >= 2 and (old is None or n - 1 < old[0]):
+            self.hidden[policy] = (n - 1, period)
+            store.save("trade-limits.json", {k: list(v) for k, v in self.hidden.items() if HIDDEN.get(k) != v})
+        store.log_error(f"trade site refused a {policy} request it didn't count against its published limits: "
+                        f"{n} in {period} s, retry after {wait:.0f} s; headers "
+                        f"{ {k: v for k, v in headers.items() if 'rate' in k.lower() or k.lower() in ('server', 'retry-after', 'cf-ray', 'cf-mitigated')} }")
+
+    def wait_turn(self, policy, max_wait=120):
         """Sleep until one more request is safe, then count it. Raises Busy if that would take over max_wait."""
         with self.lock:
             while True:
@@ -77,7 +103,7 @@ class Limiter:
           never more than ~15 s, instead of reaching the limit and waiting minutes (simulated: 15 min of searches
           every half second)."""
         wait = self.hold_until[policy] - now
-        for hits, period in self.rules[policy]:
+        for hits, period in self.rules[policy] + ([self.hidden[policy]] if policy in self.hidden else []):
             own = sorted(t for t in self.sent[policy] if now - t < period)
             foreign, until = self.foreign(policy, hits, period, now)
             n, cap = len(own) + foreign, max(hits - 1, 1)
@@ -175,6 +201,12 @@ def call(policy, url, body=None, timeout=20):
     if status == 429:
         wait = float(headers.get("Retry-After") or 60)
         LIMITER.penalise(policy, wait)
+        state = headers.get("X-Rate-Limit-Ip-State") or ""
+        rules = headers.get("X-Rate-Limit-Ip") or ""
+        published = any(int(u.split(":")[2]) or int(u.split(":")[0]) > int(r.split(":")[0])
+                        for u, r in zip(state.split(","), rules.split(",")) if u.count(":") == 2 and r.count(":") == 2)
+        if not published:
+            LIMITER.learn_hidden(policy, wait, headers)
         raise Busy(wait)
     if status >= 400:                                 # e.g. 400 "Unknown item base type": say what the site said
         try:
@@ -566,7 +598,12 @@ def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
         result, used = search(league, body), what
         if result.get("total"):              # any listing will do: each costs a search from the shared limit
             break
-    rows = listing_rows(fetch(result) if result.get("total") else [], rates)
+    got = fetch(result) if result.get("total") else []
+    try:
+        market.record(league, got, rates, item["cls"])      # every listing seen teaches the price model
+    except (sqlite3.Error, OSError) as e:
+        store.log_error(f"market database: {e}")
+    rows = listing_rows(got, rates)
     return {"total": result.get("total", 0), "rows": rows, "prices": [x["ex"] for x in rows if x["ex"] is not None],
             "searched": used, "link": link(league, body), "query_id": result.get("id"), "mods": mods,
             "chosen": set(used_filters), "filters": used_filters}

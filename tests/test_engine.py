@@ -4,6 +4,7 @@ import tempfile
 
 os.environ["POE2_APPRAISER_HOME"] = tempfile.mkdtemp(prefix="poe2-appraiser-tests-")   # never the player's data
 import json
+import time
 import unittest
 
 from appraiser import appraise, items, trade
@@ -196,20 +197,79 @@ class Engine(unittest.TestCase):
         with self.assertRaises(trade.Busy):           # a third within 10 s would use the last allowed one
             lim.wait_turn("search", max_wait=1)
 
+    def test_market_database_records_listings(self):
+        from appraiser import market
+        self.assertEqual([market.class_key(c) for c in ("Quarterstaves", "Quarterstaff", "Foci", "[Dagger]",
+                                                        "Body Armours", "Boots", "Gloves", "Tower Shield",
+                                                        "Shields")],
+                         ["quarterstaff", "quarterstaff", "focus", "dagger", "body armour", "boot", "glove", "shield",
+                          "shield"])
+        listing = {"id": "abc", "listing": {"price": {"amount": 2, "currency": "divine"}, "indexed": "2026-12-16T01:00:00Z",
+                                            "account": {"name": "Someone"}},
+                   "item": {"rarity": "Rare", "baseType": "Lattice Sandals", "ilvl": 80, "extended": {"es": 41},
+                            "properties": [{"name": "Boots", "values": []}],
+                            "explicitMods": [{"description": "+85 to maximum [Life|Life]",
+                                              "hash": "stat.explicit.stat_3299347043",
+                                              "mods": [{"tier": "P2"}]}],
+                            "fracturedMods": ["30% increased Movement Speed"]}}
+        market.record("L", [listing, dict(listing, id="cheap", item=dict(listing["item"], rarity="Unique"))],
+                      {"divine": 200, "exalted": 1})
+        rows = market.rows("L", "Boots")
+        self.assertEqual(len(rows), 1)                                 # uniques aren't kept
+        r = rows[0]
+        self.assertEqual((r["cls"], r["ex"], r["div"], r["props"]), ("boot", 400, 2, {"es": 41}))
+        self.assertEqual(r["mods"][0][:4], ["stat_3299347043", 85.0, "explicit", "P2"])
+        self.assertEqual(r["mods"][1][2:], ["fractured", "", "30% increased Movement Speed"])
+        self.assertNotIn("Someone", json.dumps(r))                     # sellers only as a hash
+
+    def test_price_model_learns_values_and_synergy(self):
+        """Made-up boots: price grows with movement speed and life, and more when both are high (synergy)."""
+        import math
+        import random
+        from appraiser import model
+        rnd = random.Random(7)
+        rows = []
+        for i in range(160):
+            ms, life = rnd.choice([0, 10, 15, 20, 25, 30, 35]), rnd.randint(0, 120)
+            res = rnd.randint(0, 45)
+            log_div = -5 + 0.08 * ms + 0.01 * life + 0.002 * ms * life / 10 + rnd.gauss(0, 0.2)
+            mods = [m for m in (["stat_ms", ms, "explicit", "", ""], ["stat_life", life, "explicit", "", ""],
+                                [model.FIRE, res, "explicit", "", ""]) if m[1]]
+            rows.append({"mods": mods, "props": {"ev": 200}, "ilvl": 80, "corrupted": 0, "fractured": 0,
+                         "base": "Boots", "div": math.exp(log_div), "indexed": "2026-12-16T00:00:00Z"})
+        m = model.Model(rows)
+        self.assertLess(m.validate()["blend"], 1.35)               # typically within 35% on unseen boots
+        good = {"mods": [["stat_ms", 35, "explicit", "", ""], ["stat_life", 110, "explicit", "", ""]],
+                "props": {"ev": 200}, "ilvl": 80, "corrupted": 0, "fractured": 0, "base": "Boots"}
+        poor = dict(good, mods=[["stat_ms", 10, "explicit", "", ""], ["stat_life", 20, "explicit", "", ""]])
+        self.assertGreater(m.predict_log(good)[0] - m.predict_log(poor)[0], 2)   # far more than e^2 = 7x apart
+
     def test_limiter_paces_instead_of_locking_out(self):
-        """Ten minutes of asking for a search every second: short waits, never past the site's limits."""
-        lim, now, waits = trade.Limiter(), 1000.0, []
-        while now < 1600:
-            wait = max(0.0, lim.wait_for("search", now))
-            waits.append(wait)
-            now += wait
-            lim.sent["search"].append(now)
-            now += 1
-        sends = list(lim.sent["search"])
-        self.assertEqual(waits[:3], [0.0] * 3)                       # the first few go straight away
-        self.assertLess(max(waits), 16)                              # never the minutes-long wait
-        for hits, period in trade.DEFAULT_RULES["search"]:
-            self.assertLess(max(sum(1 for s in sends if t - period < s <= t) for t in sends), hits)
+        """Twenty minutes of asking for a search every second: waits a countdown can show, never past the site's
+        limits, published or not."""
+        for hidden, longest in (({}, 16), (dict(trade.HIDDEN), 130)):
+            lim, now, waits = trade.Limiter(), 1000.0, []
+            lim.hidden = hidden
+            while now < 2200:
+                wait = max(0.0, lim.wait_for("search", now))
+                waits.append(wait)
+                now += wait
+                lim.sent["search"].append(now)
+                now += 1
+            sends = list(lim.sent["search"])
+            self.assertEqual(waits[:3], [0.0] * 3)                   # the first few go straight away
+            self.assertLess(max(waits), longest)                     # never the ten-minute block
+            for hits, period in trade.DEFAULT_RULES["search"] + list(hidden.values()):
+                self.assertLess(max(sum(1 for s in sends if t - period < s <= t) for t in sends), hits)
+
+    def test_limiter_learns_a_rule_the_site_doesnt_publish(self):
+        lim = trade.Limiter()
+        now = time.monotonic()
+        lim.sent["search"].extend([now - 300 + i * 30 for i in range(8)])     # 8 searches, then a refusal
+        lim.learn_hidden("search", 600, {"Retry-After": "600"})
+        self.assertEqual(lim.hidden["search"], (7, 600))
+        self.assertEqual(trade.Limiter().hidden["search"], (7, 600))           # remembered after a restart
+        trade.store.save("trade-limits.json", {})
 
     def test_limiter_reads_shared_state(self):
         lim = trade.Limiter()        # other programs on this connection used 4 of 5: wait the 10 s out
@@ -290,6 +350,42 @@ class Engine(unittest.TestCase):
             trade.price_item = real
         self.assertEqual((out["value"], out["source"], out["can_go_live"]), (17.0, "poe2scout", True))
         self.assertEqual(out["trend"], (-15, "24 h"))
+
+    def test_model_prices_a_rare_nothing_like_it_is_listed(self):
+        from appraiser import market, model
+        db = market.connect()
+        with db:                                   # 60 made-up boots: price set by movement speed (MS stat id)
+            for i in range(60):
+                ms = 5 + (i % 7) * 5
+                mods = json.dumps([["stat_2250533757", ms, "explicit", "P1", ""], ["stat_3299347043", 50, "explicit",
+                                                                                     "P1", ""]])
+                div = 0.005 * 2 ** (ms / 5)
+                db.execute("INSERT OR REPLACE INTO listing VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                           ("b%d" % i, "M", "boot", "Leatherbound Boots", 80, 0, 0, 0, "{}", mods, div, "divine",
+                            div * 200, div, "2026-12-16T00:00:00Z", "x", 0, 0))
+        db.close()
+        model._models.clear()
+        trade.CATALOG.stats.update({"#% increased movement speed": {"explicit": "explicit.stat_2250533757"},
+                                    "# to maximum life": {"explicit": "explicit.stat_3299347043"}})
+        item = items.parse_item(RARE)                       # 30% movement speed: worth 0.005 x 2^6 = 0.32 div
+
+        class FakeScout:
+            def rates(self):
+                return {"exalted": 1.0, "divine": 200.0}
+
+            def find(self, it):
+                return None
+        real, trade.price_item = trade.price_item, lambda *a: {"total": 0, "rows": [], "prices": [], "searched": "x",
+                                                              "link": "l", "query_id": "q", "mods": [], "chosen": set(),
+                                                              "filters": {}}
+        try:
+            out = appraise.appraise(item, "M", FakeScout(), {})
+        finally:
+            trade.price_item = real
+        self.assertEqual(out["source"], "model")
+        self.assertGreater(out["value"], 64 * 0.5)           # 0.32 div = 64 ex, within the model's error
+        self.assertLess(out["value"], 64 * 2)
+        self.assertIn("Estimated from 60 boots listings", " ".join(out["lines"]))
 
     def test_money_reads_naturally(self):
         self.assertEqual([appraise.fmt(n) for n in (1.0, 2.5, 0.5, 0.35, 12.4, 155.2)],

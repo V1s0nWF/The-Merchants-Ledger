@@ -364,7 +364,8 @@ class Popup:
                 self.hover(live, acc, acc2)
                 c.tag_bind("live", "<Button-1>", lambda e: (self.busy("Checking live listings..."), self.on_live()))
                 y = c.bbox(live)[3] + 4 * k
-            source = {"trade": "live listings", "poe2scout": "poe2scout", "history": "poe2scout history"}.get(
+            source = {"trade": "live listings", "poe2scout": "poe2scout", "history": "poe2scout history",
+                      "model": "market model"}.get(
                 r["source"])
             t = c.create_text(pad, y, anchor="nw", text=r["league"] + ("  ·  " + source if source else ""),
                               font=F["tiny"], fill=DIM)
