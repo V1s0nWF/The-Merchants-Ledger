@@ -9,6 +9,7 @@ import queue
 import sys
 import threading
 import time
+from pathlib import Path
 
 from appraiser import APP_NAME, NOTICE, appraise, items, store, trade, ui, winapi
 from appraiser.scout import Scout
@@ -28,6 +29,7 @@ class App:
         self.ui = queue.Queue()
         self.jobs = queue.Queue(maxsize=1)
         self.cache = {}
+        self.recent = []
         self.job_lock = threading.Lock()
         self.tray = self.updater = self.win = self.root = self.popup = None
         self.last_copy, self.current, self.chosen_now, self.pending = ("", 0.0), None, None, None
@@ -60,6 +62,18 @@ class App:
         self.settings[key] = value
         store.save("settings.json", self.settings)
         self.cache.clear()
+
+    def starts_with_windows(self):
+        return winapi.starts_with_windows()
+
+    def set_start_with_windows(self, on):
+        command = winapi.autostart_command(getattr(sys, "frozen", False), sys.executable,
+                                           str(Path(__file__).resolve()))
+        try:
+            winapi.set_start_with_windows(on, command)
+        except OSError as e:
+            store.log_error("start with Windows failed", e)
+            self.toast("Couldn't change Start with Windows: %s" % e)
 
     # ---------------------------------------------------------------- copies
     def on_copy(self, win):
@@ -165,8 +179,8 @@ class App:
         # pyw has no console: anything that breaks goes to errors.log instead of vanishing
         root.report_callback_exception = lambda kind, err, tb: store.log_error("window update failed", err)
         threading.excepthook = lambda a: store.log_error(f"{a.thread.name} thread failed", a.exc_value)
-        self.popup = popup = ui.Popup(root, win, self.settings)
-        settings = ui.Settings(root, self)
+        self.popup = ui.Popup(root, win, self.settings)
+        self.settings_window = ui.Settings(root, self)
         self.tray = Tray(self)
         self.tray.start()
         self.updater = Updater(self)
@@ -183,30 +197,44 @@ class App:
         def pump():
             try:
                 while True:
-                    what, data = self.ui.get_nowait()
-                    if what == "quit":
-                        self.tray.stop()
-                        root.quit()
+                    if not self.handle(*self.ui.get_nowait()):
                         return
-                    if what == "checking":
-                        popup.show_checking(*(data if isinstance(data, tuple) else (data,)))
-                    elif what == "failed":
-                        popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
-                    elif what == "result":
-                        text, result = data
-                        if self.current and text == self.current[0]:   # an older copy's answer: too late
-                            popup.show_result(result, self.recheck, self.go_live, self.search_with,
-                                              self.check_listing)
-                    elif what == "listing":
-                        popup.listing_state(*data)
-                    elif what == "settings":
-                        settings.toggle(data if win.is_game(data) else None)
             except queue.Empty:
                 pass
             root.after(50, pump)
 
         root.after(50, pump)
         root.mainloop()
+
+
+    def handle(self, what, data):
+        """One message for the window (on its own thread). False means quit."""
+        popup = self.popup
+        if what == "quit":
+            self.tray.stop()
+            self.root.quit()
+            return False
+        if what == "checking":
+            popup.show_checking(*(data if isinstance(data, tuple) else (data,)))
+        elif what == "failed":
+            popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
+        elif what == "result":
+            text, result = data
+            if self.current and text == self.current[0]:       # an older copy's answer arrives too late: drop it
+                popup.show_result(result, self.recheck, self.go_live, self.search_with, self.check_listing)
+                self.remember(result)
+        elif what == "listing":
+            popup.listing_state(*data)
+        elif what == "settings":
+            self.settings_window.toggle(data if self.win.is_game(data) else None)
+        return True
+
+    def remember(self, result):
+        """The Recent list in the Ctrl+Space window: the last few items checked, newest first."""
+        item = result["item"]
+        entry = {"name": item["name"] or item["base"], "rarity": item["rarity"], "money": result["money"],
+                 "verdict": result["verdict"][0], "link": result["link"]}
+        self.recent = [entry] + [e for e in self.recent if e["name"] != entry["name"]][:7]
 
 
 def check_file(path):

@@ -32,8 +32,9 @@ In the pop-up:
   never expire.
 - It hides after a few seconds, but stays while the mouse is on it.
 
-**Ctrl+Space** in the game (or Settings in the tray menu) opens the settings: league, "worth selling" price, how
-closely rolls must match, how many listings to show, how long the pop-up stays, colour, size and opacity.
+**Ctrl+Space** in the game (or Settings in the tray menu) opens the settings: your **recent checks** (click one to
+open its search), league, "worth selling" price, how closely rolls must match, how many listings to show, how long
+the pop-up stays, colour, size, opacity and **Start with Windows**.
 Updates are signed and install themselves at the next start.
 
 ## Fair play

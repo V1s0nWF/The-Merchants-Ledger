@@ -171,6 +171,41 @@ class Windows:
             yield msg.message, int(msg.wParam or 0)
 
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NAME = "PoE2 Appraiser"
+
+
+def autostart_command(frozen, executable, script):
+    """What Windows should run at sign-in: the app's exe, or pythonw with this script when run from source."""
+    if frozen:
+        return '"%s"' % executable
+    pythonw = os.path.join(os.path.dirname(executable), "pythonw.exe")
+    return '"%s" "%s"' % (pythonw, script)
+
+
+def starts_with_windows():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            winreg.QueryValueEx(key, RUN_NAME)
+        return True
+    except OSError:
+        return False
+
+
+def set_start_with_windows(on, command):
+    """Add the app to (or remove it from) this Windows user's sign-in programs."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        if on:
+            winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, command)
+        else:
+            try:
+                winreg.DeleteValue(key, RUN_NAME)
+            except FileNotFoundError:
+                pass
+
+
 HELD = []                                            # the single-instance mutex, kept open while we run
 
 

@@ -649,8 +649,17 @@ class Settings:
                  font=(TEXT, 9)).pack(anchor="w")
         body = tk.Frame(self.top, bg=BG, padx=22)
         body.pack(fill="both")
+        left, right = tk.Frame(body, bg=BG), tk.Frame(body, bg=BG)
+        left.pack(side="left", fill="y", anchor="n", padx=(0, 18))
+        right.pack(side="left", fill="y", anchor="n")
+        self.recent(left, acc)
+        self.group(left, "Colour", [("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"),
+                                     self.set_theme)], acc, colours=True)
+        self.group(left, "App", [("Start with Windows", "Starts in the tray when you sign in.",
+                                  [(True, "On"), (False, "Off")], self.app.starts_with_windows(),
+                                  self.app.set_start_with_windows)], acc)
         leagues = self.app.leagues or [self.app.league or "Standard"]
-        self.group(body, "Market", [
+        self.group(right, "Market", [
             ("League", "Prices are checked in this league's market.", [(lg, lg) for lg in leagues],
              self.app.league, self.app.set_league),
             ("Worth selling from", "Below this the verdict says vendor it.",
@@ -660,7 +669,7 @@ class Settings:
              [(v, "%d%%" % v) for v in (60, 70, 80, 90, 100)], int(s.get("roll_percent", 80)),
              lambda v: self.app.set_setting("roll_percent", v)),
         ], acc)
-        self.group(body, "Pop-up", [
+        self.group(right, "Pop-up", [
             ("Listings shown", None, [(v, "Off" if v == 0 else str(v)) for v in (0, 3, 5, 8)],
              int(s.get("listings", 5)), lambda v: self.app.set_setting("listings", v)),
             ("Stays for", "Longer while the mouse is on it.", [(v, "%g s" % v) for v in (2, 3, 5, 8)],
@@ -670,12 +679,36 @@ class Settings:
             ("Opacity", None, [(v, "%d%%" % v) for v in (85, 92, 96, 100)], int(s.get("opacity", 96)),
              lambda v: self.app.set_setting("opacity", v)),
         ], acc)
-        self.group(body, "Colour", [("Accent", None, [(n, n) for n in THEMES], s.get("theme", "Teal"),
-                                     self.set_theme)], acc, colours=True)
         foot = tk.Frame(self.top, bg=BG, padx=22, pady=14)
         foot.pack(fill="x")
-        tk.Label(foot, text=f"Version {VERSION}  ·  {NOTICE}", bg=BG, fg=DIM, font=(TEXT, 8), wraplength=480,
+        tk.Label(foot, text=f"Version {VERSION}  ·  {NOTICE}", bg=BG, fg=DIM, font=(TEXT, 8), wraplength=900,
                  justify="left").pack(anchor="w")
+
+    def recent(self, parent, acc):
+        """The last items checked, newest first: their value and verdict; click one to open its search."""
+        tk.Label(parent, text="RECENT CHECKS", bg=BG, fg=acc, font=(HEAD, 8, "bold")).pack(anchor="w", pady=(10, 4))
+        box = tk.Frame(parent, bg=PANEL, padx=10, pady=6, highlightthickness=1, highlightbackground=LINE)
+        box.pack(fill="x")
+        if not self.app.recent:
+            tk.Label(box, text="Nothing yet: copy an item in the game (Ctrl+C).", bg=PANEL, fg=DIM,
+                     font=(TEXT, 9), width=40, anchor="w").pack(anchor="w", pady=4)
+        for e in self.app.recent:
+            row = tk.Frame(box, bg=PANEL, pady=3, padx=4)
+            row.pack(fill="x")
+            mark = {"market": "▲", "vendor": "▼", "keep": "◆"}.get(e["verdict"], "?")
+            tk.Label(row, text=mark, bg=PANEL, fg=VERDICT.get(e["verdict"], DIM), font=(HEAD, 9, "bold"),
+                     width=2).pack(side="left")
+            tk.Label(row, text=e["name"][:30], bg=PANEL, fg=RARITY.get(e["rarity"], FG), font=(HEAD, 10, "bold"),
+                     anchor="w").pack(side="left")
+            tk.Label(row, text=e["money"].split(" · ")[0] if e["money"] else "no price", bg=PANEL, fg=FG2,
+                     font=(TEXT, 9)).pack(side="right")
+            if e["link"]:
+                widgets = [row, *row.winfo_children()]
+                for w in widgets:
+                    w.configure(cursor="hand2")
+                    w.bind("<Button-1>", lambda ev, url=e["link"]: webbrowser.open(url))
+                    w.bind("<Enter>", lambda ev, ws=widgets: [x.configure(bg=HOVER) for x in ws])
+                    w.bind("<Leave>", lambda ev, ws=widgets: [x.configure(bg=PANEL) for x in ws])
 
     def set_theme(self, name):
         self.app.set_setting("theme", name)
