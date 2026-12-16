@@ -19,8 +19,10 @@ from . import net, store, values
 
 SITE = "https://www.pathofexile.com"
 STATUS = "securable"                     # "Instant Buyout" listings: the price you could actually pay now
-WEAPON_OR_ARMOUR = re.compile(r"(Bows|Crossbows|Wands|Staves|Quarterstaves|Sceptres|Spears|Flails|Talismans|Maces"
-                              r"|Swords|Axes|Daggers|Claws|Helmets|Body Armours|Gloves|Boots|Shields|Bucklers|Foci)$")
+WEAPON = re.compile(r"(Bows|Crossbows|Wands|Staves|Quarterstaves|Sceptres|Spears|Flails|Talismans|Maces"
+                    r"|Swords|Axes|Daggers|Claws)$")
+ARMOUR = re.compile(r"(Helmets|Body Armours|Gloves|Boots|Shields|Bucklers|Foci)$")
+DEFENCE = re.compile(r"armour|evasion|energy shield|block")     # the only local stats armour has
 KIND_GROUP = {"implicit": "implicit", "rune": "rune", "enchant": "enchant", "fractured": "fractured",
               "desecrated": "desecrated", "crafted": "crafted"}
 # Learned from the site's own headers; these are the values it sent on 2026-12-16.
@@ -178,7 +180,11 @@ class Catalog:
             index = {}
             for group in stats.get("result", []):
                 for e in group.get("entries", []):
-                    index.setdefault(e["text"].lower(), {})[group["id"]] = e["id"]
+                    ids = index.setdefault(e["text"].lower(), {})
+                    if group["id"] not in ids:
+                        ids[group["id"]] = e["id"]
+                    elif "#" in e["text"]:      # a second stat with the same text is the weapon's own (local) one
+                        index.setdefault(e["text"].lower() + " (local)", {}).setdefault(group["id"], e["id"])
             bases = {e["type"] for g in items.get("result", []) for e in g.get("entries", []) if e.get("type")}
             # all three or none: half-loaded lists would stick until a restart
             self.leagues = [x["id"] for x in leagues.get("result", []) if x.get("realm") == "poe2"]
@@ -213,7 +219,7 @@ class Catalog:
             if a in key:
                 tries.append((key.replace(a, b), -1))
         group = KIND_GROUP.get(mod["kind"], "explicit")
-        local = bool(WEAPON_OR_ARMOUR.search(cls))
+        local = bool(WEAPON.search(cls) or ARMOUR.search(cls) and DEFENCE.search(key))
         for k, sign in tries:
             for cand in ([k + " (local)", k] if local else [k]):
                 ids = self.stats.get(cand)

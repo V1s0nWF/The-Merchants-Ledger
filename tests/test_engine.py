@@ -93,6 +93,26 @@ class Engine(unittest.TestCase):
         mod = {"text": "+40 to Evasion Rating", "kind": "explicit", "tier": None}
         self.assertEqual(trade.CATALOG.stat_for(mod, "Boots")[0], "explicit.ev_local")
 
+    def test_local_stats_match_the_site(self):
+        """Real listings: accuracy and crit are local only on weapons; of two stats with one text, the first is global."""
+        site = {"result": [{"id": "explicit", "entries": [
+            {"id": "explicit.acc", "text": "# to Accuracy Rating"},
+            {"id": "explicit.acc_local", "text": "# to Accuracy Rating (Local)"},
+            {"id": "explicit.crit", "text": "#% increased Critical Hit Chance"},
+            {"id": "explicit.crit_local", "text": "#% increased Critical Hit Chance"}]}]}
+        old = trade.net.cached_json
+        trade.net.cached_json = lambda url, name, age: (site if "stats" in url else {"result": []}, 0)
+        try:
+            trade.CATALOG.stats = {}
+            trade.CATALOG.load()
+        finally:
+            trade.net.cached_json = old
+        acc = {"text": "+66 to Accuracy Rating", "kind": "explicit"}
+        crit = {"text": "20% increased Critical Hit Chance", "kind": "explicit"}
+        self.assertEqual([trade.CATALOG.stat_for(m, "Gloves")[0] for m in (acc, crit)], ["explicit.acc", "explicit.crit"])
+        self.assertEqual([trade.CATALOG.stat_for(m, "Daggers")[0] for m in (acc, crit)],
+                         ["explicit.acc_local", "explicit.crit_local"])
+
     def test_currency_keep(self):
         item = items.parse_item(CURRENCY)
         self.assertEqual(item["stack"], 3)
