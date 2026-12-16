@@ -307,6 +307,17 @@ class Engine(unittest.TestCase):
         self.assertEqual(values.tier("Ultimate Life Flask", "Gains 0.15 Charges per Second"), (3, 3))
         self.assertIsNone(values.tier("Laced Boots", "45% increased Amount Recovered"))   # a flask mod, not gear
 
+    def test_tiers_match_real_trade_listings(self):
+        """Lines and tiers from real listed items (the trade site's own tier labels, 2026-12-16)."""
+        from appraiser import values
+        ring = ["12% increased Mana Regeneration Rate", "5% increased Light Radius", "+20% to Cold Resistance"]
+        self.assertEqual(values.tier("Iron Ring", ring[0], lines=ring), (3, 3))   # "of Warmth": a two-stat mod, S3
+        self.assertEqual(values.tier("Iron Ring", ring[0], lines=ring[:1]), (6, 6))   # alone: the plain mod
+        self.assertEqual(values.tier("Amethyst Ring", "Adds 4 to 8 Physical Damage to Attacks"), (7, 9))   # P7
+        gloves = ["22% increased Armour and Evasion", "+21 to maximum Life"]
+        self.assertEqual(values.tier("Plate Gauntlets", gloves[1], lines=gloves)[0], 4)   # "Brute's" P4
+        self.assertEqual(values.tier("Lattice Sandals", "27% increased Energy Shield"), (6, 7))   # "Strong-Willed" P6
+
     def test_review_fixes_for_tiers(self):
         from appraiser import values
         self.assertIsNone(values.grade((4, None)))                       # printed tier, no table: not "low"

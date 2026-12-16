@@ -12,7 +12,7 @@ conditional mods most builds can't use.
 """
 import re
 
-from .tiers_data import BASES, MODS
+from .tiers_data import BASES, HYBRIDS, MODS
 
 NUM = re.compile(r"-?\d+(?:\.\d+)?")
 
@@ -74,34 +74,58 @@ def weight(item, text):
     return best
 
 
-def tier(base, text, given=None):
+def fits(nums, ranges):
+    """Do a line's numbers fall in a tier's ranges? Number by number when they pair up, else by their average."""
+    if not nums:
+        return False
+    if len(nums) == len(ranges):
+        return all(lo - 0.01 <= abs(n) <= hi + 0.01 for n, (lo, hi) in zip(nums, ranges))
+    avg = sum(abs(n) for n in nums) / len(nums)
+    return sum(r[0] for r in ranges) / len(ranges) - 0.01 <= avg <= sum(r[1] for r in ranges) / len(ranges) + 0.01
+
+
+def partner_present(hybrid, pattern, lines):
+    """For a two-stat mod: does the item also show the mod's other line(s), with values in range?"""
+    for other, ranges in HYBRIDS.get(hybrid, ()):
+        if other == pattern:
+            continue
+        if not any(norm(line) == other and fits([float(n) for n in NUM.findall(line)], ranges) for line in lines):
+            return False
+    return True
+
+
+def tier(base, text, given=None, lines=()):
     """(tier, how many tiers) for a mod line on this base, tier 1 the best; None if it can't be told. given: the tier
-    the game printed (Ctrl+Alt+C)."""
+    the game printed (Ctrl+Alt+C). lines: all the item's mod lines, to recognise a two-stat (hybrid) mod by its other
+    line; without that, a line is taken as a mod of its own."""
     tags = set(BASES.get(base, ()))
-    rows = [r for r in MODS.get(norm(text), ()) if "@" + r[7] in tags and rolls_on(tags, r[6])]
+    pattern = norm(text)
+    rows = [r for r in MODS.get(pattern, ()) if "@" + r[6] in tags and rolls_on(tags, r[5])]
     if not rows:
         return (given, None) if given else None
     nums = [float(n) for n in NUM.findall(text)]
-    value = sum(nums) / len(nums) if nums else None
-    plain = [r for r in rows if not r[5]] or rows         # a mod of its own before a two-stat (hybrid) one
+    hybrid = {r[0] for r in rows if r[4] and fits(nums, r[3]) and partner_present(r[4], pattern, lines)}
+    # a two-stat mod only when its other line is there; then all of that mod's tiers count
+    pool = [r for r in rows if r[0] in hybrid] or [r for r in rows if not r[4]] or rows
     groups = {}
-    for r in plain:
+    for r in pool:
         groups.setdefault(r[0], []).append(r)
     best = None
     for rs in groups.values():
         rs = sorted(rs, key=lambda r: -r[2])              # tier 1 = the highest item level
         if given:
             return given, len(rs)
-        if value is None:
-            continue
-        for i, r in enumerate(rs, 1):
-            if r[3] - 0.01 <= abs(value) <= r[4] + 0.01:
-                if best is None or i < best[0]:
-                    best = (i, len(rs))
-                break
+        fitting = [i for i, r in enumerate(rs, 1) if fits(nums, r[3])]
+        if fitting:
+            # neighbouring tiers can overlap ("Adds 4 to 8" fits two): the lower tier is the likelier roll, and the
+            # cautious guess for a price
+            i = max(fitting)
+            if best is None or i < best[0]:
+                best = (i, len(rs))
         else:
-            if abs(value) > rs[0][4]:                      # above tier 1: two mods added together
-                best = (1, len(rs))
+            top = rs[0][3]
+            if nums and sum(abs(n) for n in nums) / len(nums) > sum(r[1] for r in top) / len(top):
+                best = best or (1, len(rs))               # above tier 1: two mods added together
     return best
 
 
