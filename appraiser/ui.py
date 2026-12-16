@@ -272,6 +272,10 @@ class Popup:
                 c.create_text(pad, y, anchor="nw", text="%s over the last %s" % (words, span), font=F["tiny"],
                               fill=col)
                 y += 16 * k
+            if r.get("model_line"):                    # what items like it ask, next to what the cheapest one asks
+                t = c.create_text(pad, y, anchor="nw", text=fit(r["model_line"], F["tiny"], inner), font=F["tiny"],
+                                  fill=FG2)
+                y = c.bbox(t)[3] + 2 * k
             y += 4 * k
 
         # the verdict as a soft pill. Its size never changes: while a new search runs the same pill says so, and the

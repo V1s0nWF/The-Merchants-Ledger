@@ -285,7 +285,8 @@ def check_file(path):
     print(f"{item['rarity']} {item['name']} ({item['base']}) in {app.league}")
     print(result["money"] or "no price")
     print(result["verdict"][1])
-    for line in result["lines"] + ([result["error"]] if result["error"] else []):
+    for line in ([result["model_line"]] if result.get("model_line") else []) + result["lines"] + (
+            [result["error"]] if result["error"] else []):
         print("  " + line)
     if result["link"]:
         print(result["link"])

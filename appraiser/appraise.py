@@ -126,7 +126,9 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
                                                                                          usually))
             else:
                 # the cheapest similar listing is what to undercut; the model says what items like it are asking
-                out["lines"].append("Market model: items like it ask about %s ex%s" % (fmt(ex), usually))
+                # (shown under the price, where the two are compared)
+                out["model_line"] = "Items like it ask about %s ex  ·  market model%s" % (
+                    fmt(ex), ", ±×%.1f" % err if err else "")
     if out["value"] is None and entry:                       # nothing listed now: what it sold for before
         hist = scout.history(league, entry["ItemId"]) if entry.get("ItemId") else []
         if hist:
