@@ -69,9 +69,18 @@ class Limiter:
         period = max(600, int(wait))
         now = time.monotonic()
         n = sum(1 for t in self.sent[policy] if now - t < period)
+        # another program on this connection (a second copy, a seed run, the browser) counts too: the site's own
+        # count for its longest window, if it's more than ours
+        when, rules = self.state.get(policy, (None, []))
+        if when is not None and now - when < period:
+            n = max([n] + [used + sum(1 for t in self.sent[policy] if t > when) for _, p, used in rules
+                           if p <= period])
         old = self.hidden.get(policy)
-        if n >= 2 and (old is None or n - 1 < old[0]):
-            self.hidden[policy] = (n - 1, period)
+        hits = n - 1
+        # fewer than 5 sent: not something we did, but a block already running (the first request after a start
+        # gets it too) or someone else's; never learn below 5 per 10 min, one odd refusal mustn't cripple the app
+        if hits >= 5 and (old is None or hits < old[0]):
+            self.hidden[policy] = (hits, period)
             store.save("trade-limits.json", {k: list(v) for k, v in self.hidden.items() if HIDDEN.get(k) != v})
         store.log_error(f"trade site refused a {policy} request it didn't count against its published limits: "
                         f"{n} in {period} s, retry after {wait:.0f} s; headers "
@@ -314,6 +323,13 @@ def build_query(item, base, filters=(), count=None):
         misc["gem_level"] = {"min": item["gem_level"]}
     if item["mods"] and item["stack"] is None:               # corruption changes what an item is worth
         misc["corrupted"] = {"option": "true" if item["corrupted"] else "false"}
+        # like for like (as Exiled Exchange 2 does): a sanctified item (rolls x0.78-1.22, locked) only with
+        # sanctified ones, twice corrupted with twice corrupted, and an ordinary item never with those or mirrored
+        if item["rarity"] != "Unique":
+            for key in ("sanctified", "mirrored") + (("twice_corrupted",) if item["corrupted"] else ()):
+                misc[key] = {"option": "true" if item.get(key) else "false"}
+            if item.get("veiled"):                           # unrevealed desecrated mods: priced by how many
+                misc["veiled"] = {"option": "true"}
     maps = {"map_tier": {"min": item["tier"], "max": item["tier"]}} if item["tier"] else {}
     eq = {}
     for f in filters:

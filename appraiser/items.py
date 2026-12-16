@@ -3,7 +3,9 @@ import re
 
 TAG = re.compile(r"\s*\((implicit|rune|enchant|crafted|fractured|desecrated)\)$", re.I)
 RANGE = re.compile(r"(-?\d+(?:\.\d+)?)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")   # 56(50-59)
-FLAGS = {"Corrupted": "corrupted", "Unidentified": "unid", "Mirrored": "mirrored", "Fractured Item": "fractured"}
+FLAGS = {"Corrupted": "corrupted", "Unidentified": "unid", "Mirrored": "mirrored", "Fractured Item": "fractured",
+         "Sanctified": "sanctified", "Twice Corrupted": "twice_corrupted", "Unmodifiable": "corrupted"}
+VEILED = re.compile(r"^Desecrated (Prefix|Suffix)$")      # an unrevealed desecrated mod: a gamble buyers count
 UNUSABLE = "You cannot use this item"            # "You cannot use this item. Its stats will be ignored"
 HELP_TEXT = re.compile(r"^(Place into|Right click|Shift click|Can be used|Travel to|This item|Use this|"
                        r"Used automatically|Can only hold)", re.I)
@@ -53,7 +55,7 @@ def parse_item(text):
         return None
     item = {"cls": lines[0][12:].strip(), "rarity": "", "name": "", "base": "", "ilvl": 0, "quality": 0,
             "gem_level": None, "tier": None, "stack": None, "corrupted": False, "unid": False, "mirrored": False,
-            "fractured": False, "mods": [], "props": {}}
+            "fractured": False, "sanctified": False, "twice_corrupted": False, "veiled": 0, "mods": [], "props": {}}
     names, head, seen_ilvl, in_mods, meta, section = [], True, False, False, {}, []
     gem = "Gem" in item["cls"]
     phys = ele = aps = 0.0
@@ -89,6 +91,10 @@ def parse_item(text):
             continue
         if line in FLAGS:
             item[FLAGS[line]] = True
+            item["corrupted"] = item["corrupted"] or line == "Twice Corrupted"
+            continue
+        if VEILED.match(line):
+            item["veiled"] += 1
             continue
         m = re.match(r"^Stack Size: ([\d,.\s]+)/", line)
         if m:

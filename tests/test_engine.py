@@ -94,6 +94,16 @@ class Engine(unittest.TestCase):
         mod = {"text": "+40 to Evasion Rating", "kind": "explicit", "tier": None}
         self.assertEqual(trade.CATALOG.stat_for(mod, "Boots")[0], "explicit.ev_local")
 
+    def test_sanctified_and_unrevealed_compare_like_for_like(self):
+        item = items.parse_item(RARE + "{ Prefix Modifier \"Veiled\" }\nDesecrated Prefix\n--------\nSanctified\n")
+        self.assertEqual((item["sanctified"], item["veiled"], len(item["mods"])), (True, 1, 4))
+        misc = trade.build_query(item, item["base"])["query"]["filters"]["misc_filters"]["filters"]
+        self.assertEqual({k: v["option"] for k, v in misc.items()},
+                         {"corrupted": "false", "sanctified": "true", "mirrored": "false", "veiled": "true"})
+        twice = items.parse_item(RARE + "--------\nTwice Corrupted\n")
+        misc = trade.build_query(twice, twice["base"])["query"]["filters"]["misc_filters"]["filters"]
+        self.assertEqual((misc["corrupted"]["option"], misc["twice_corrupted"]["option"]), ("true", "true"))
+
     def test_waystone_prices_on_its_bonuses(self):
         text = ("Item Class: Waystones\nRarity: Rare\nDread Haven\nWaystone (Tier 15)\n--------\nWaystone Tier: 15\n"
                 "Revives Available: 1\nItem Rarity: +24% (augmented)\nPack Size: +14% (augmented)\n"
@@ -269,6 +279,16 @@ class Engine(unittest.TestCase):
         lim.learn_hidden("search", 600, {"Retry-After": "600"})
         self.assertEqual(lim.hidden["search"], (7, 600))
         self.assertEqual(trade.Limiter().hidden["search"], (7, 600))           # remembered after a restart
+        lim = trade.Limiter()                    # two own searches, but the site counted 9: another program searched
+        lim.hidden = {}
+        lim.sent["search"].extend([now - 20, now - 10])
+        lim.state["search"] = (now - 15, [(30, 300, 9)])
+        lim.learn_hidden("search", 600, {})
+        self.assertEqual(lim.hidden["search"], (9, 600))
+        lim.hidden = {}
+        lim.state = {}
+        lim.learn_hidden("search", 600, {})      # only our 2: a block already running, nothing to learn
+        self.assertNotIn("search", lim.hidden)
         trade.store.save("trade-limits.json", {})
 
     def test_limiter_reads_shared_state(self):
