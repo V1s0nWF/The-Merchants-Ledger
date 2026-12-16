@@ -93,6 +93,20 @@ class Engine(unittest.TestCase):
         mod = {"text": "+40 to Evasion Rating", "kind": "explicit", "tier": None}
         self.assertEqual(trade.CATALOG.stat_for(mod, "Boots")[0], "explicit.ev_local")
 
+    def test_resistances_search_as_one_total(self):
+        trade.CATALOG.stats.update({"#% to cold resistance": {"explicit": "explicit.cold"},
+                                    "#% to all elemental resistances": {"explicit": "explicit.allres"}})
+        item = items.parse_item(RARE.replace("+32% to Fire Resistance", "+32% to Fire Resistance\n+28% to Cold Resistance"
+                                             "\n+5% to all Elemental Resistances"))
+        mods = trade.mod_list(item)
+        texts = [m["text"] for m in mods]
+        self.assertEqual(texts[3], "+75% total Elemental Resistance (fire, cold, all)")   # 32 + 28 + 3 x 5
+        self.assertEqual(mods[3]["stat"], ("pseudo.pseudo_total_elemental_resistance", 75))
+        self.assertNotIn("+28% to Cold Resistance", texts)
+        self.assertIn(3, trade.default_choice(item, mods))
+        one = trade.mod_list(items.parse_item(RARE))                # a single resistance stays itself
+        self.assertIn("+32% to Fire Resistance", [m["text"] for m in one])
+
     def test_local_stats_match_the_site(self):
         """Real listings: accuracy and crit are local only on weapons; of two stats with one text, the first is global."""
         site = {"result": [{"id": "explicit", "entries": [

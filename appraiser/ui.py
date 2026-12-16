@@ -236,7 +236,7 @@ class Popup:
             y = c.bbox(t)[3]
         totals = item_totals(item["props"])
         if totals:                                     # the item's own DPS / defences, as the game shows them
-            t = c.create_text(tx, y + 3 * k, anchor="nw", text=totals, font=F["text"], fill=FG, width=inner)
+            t = c.create_text(tx, y + 3 * k, anchor="nw", text=totals, font=F["rowb"], fill=FG, width=inner)
             y = c.bbox(t)[3]
         flags =(("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
                  ("unid", "UNIDENTIFIED", WARN))

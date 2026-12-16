@@ -414,7 +414,27 @@ def mod_list(item):
             first[hit[0]] = len(out)
         out.append({"text": m["text"], "stat": hit, "kind": m["kind"], "tier": tier,
                     "weight": values.weight(item, m["text"])})
-    return out
+    return total_resistance(out)
+
+
+ELEMENTAL = re.compile(r"^\+?\d+% to (Fire|Cold|Lightning|all Elemental) Resistances?$")
+
+
+def total_resistance(rows):
+    """Two or more elemental resistances become one row on the site's own total (all-res counts three times): buyers
+    want the total, so a fire + cold item is like a cold + lightning one."""
+    res = [i for i, m in enumerate(rows) if m["stat"] and m["stat"][1] is not None and ELEMENTAL.match(m["text"])]
+    if len(res) < 2:
+        return rows
+    parts = [rows[i] for i in res]
+    total = sum(p["stat"][1] * (3 if "all Elemental" in p["text"] else 1) for p in parts)
+    own = [p for p in parts if p["kind"] not in BUILT_IN]
+    row = {"text": "+%g%% total Elemental Resistance (%s)" % (total, ", ".join(
+               "all" if "all Elemental" in p["text"] else ELEMENTAL.match(p["text"]).group(1).lower() for p in parts)),
+           "stat": ("pseudo.pseudo_total_elemental_resistance", total), "kind": "explicit" if own else "implicit",
+           "tier": None,     # several mods: no one tier; ticked if any of them was worth it
+           "weight": max(p.get("weight", 0) for p in parts) if any(adds_value(p) for p in own) else -1}
+    return [row if i == res[0] else m for i, m in enumerate(rows) if i == res[0] or i not in res]
 
 
 def fmt_num(v):
