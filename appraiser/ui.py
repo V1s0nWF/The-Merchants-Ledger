@@ -272,7 +272,7 @@ class Popup:
             t = c.create_text(tx, y, anchor="nw", text="  ·  ".join(bits), font=F["tiny"], fill=DIM, width=inner)
             y = c.bbox(t)[3]
         # the item's own DPS / defences: chips to tick for the search once there's a result, else plain text
-        chips = [(i, m) for i, m in enumerate(r["mods"]) if m["kind"] == "property" and m["stat"]] if r else []
+        chips = [(i, m) for i, m in enumerate(r["mods"]) if m.get("kind") == "property" and m["stat"]] if r else []
         if chips and not self.editing:
             y = self.prop_chips(tx, y + 5 * k, chips, r["chosen"], F, k, W - pad)
         elif item_totals(item["props"]):
@@ -344,7 +344,7 @@ class Popup:
 
         # mods: tick to search again. The item's own numbers are the chips up top (rows only in the editor, for their
         # min and max); junk and low-tier mods that aren't ticked fold into one "+N more" row.
-        shown = [i for i, m in enumerate(r["mods"]) if self.editing or m["kind"] != "property"] if r else []
+        shown = [i for i, m in enumerate(r["mods"]) if self.editing or m.get("kind") != "property"] if r else []
         folded = [] if self.editing or self.show_all else [
             i for i in shown if i not in r["chosen"] and (not r["mods"][i]["stat"] or r["mods"][i].get("weight", 0) < 0
                                                           or values.grade(r["mods"][i].get("tier")) == "low")]
