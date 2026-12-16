@@ -52,7 +52,7 @@ def main():
     scout.refresh(league)
     rates = scout.rates()
     print(f"league {league}; 1 div = {rates.get('divine', 0):.0f} ex; DB {store.HOME / 'market.sqlite'}", flush=True)
-    saved, last = 0, 0.0
+    saved, last, totals = 0, 0.0, {}
     db = market.connect()
     have = {}             # (class key, bracket) -> listings already saved: a rerun skips what's done
     for cls, ex in db.execute("SELECT cls, ex FROM listing WHERE league=?", (league,)):
@@ -77,7 +77,12 @@ def main():
                     data = trade.call("fetch", f"{trade.SITE}/api/trade2/fetch/{','.join(pick[i:i + 10])}"
                                                f"?query={res['id']}")
                     got += [r for r in data.get("result", []) if r]
-                market.record(league, got, rates, cls="Jewels" if cat == "jewel" else None)
+                # each stands for (listings at this price point) / (sampled); the open top point also holds joke
+                # prices, so it counts as the point below it. The site caps totals at 10,000.
+                total = min(res.get("total", 0), 10000) if hi else totals.get(cat, len(got))
+                totals[cat] = total
+                market.record(league, got, rates, cls="Jewels" if cat == "jewel" else None,
+                              weight=max(total, 1) / max(len(got), 1) + 1e-6)    # + 1e-6: never exactly 1 (natural)
                 saved += len(got)
                 print(f"{cat:18} {lo}-{hi or '':<5} total {res.get('total', 0):>6}  saved {len(got):>2}  "
                       f"(all {saved})", flush=True)

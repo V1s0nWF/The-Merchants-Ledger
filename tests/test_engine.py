@@ -385,9 +385,9 @@ class Engine(unittest.TestCase):
                 mods = json.dumps([["stat_2250533757", ms, "explicit", "P1", ""], ["stat_3299347043", 50, "explicit",
                                                                                      "P1", ""]])
                 div = 0.005 * 2 ** (ms / 5)
-                db.execute("INSERT OR REPLACE INTO listing VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                db.execute("INSERT OR REPLACE INTO listing VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                            ("b%d" % i, "M", "boot", "Leatherbound Boots", 80, 0, 0, 0, "{}", mods, div, "divine",
-                            div * 200, div, "2026-12-16T00:00:00Z", "x", 0, 0))
+                            div * 200, div, "2026-12-16T00:00:00Z", "x", 0, 0, 1.0))
         db.close()
         model._models.clear()
         trade.CATALOG.stats.update({"#% increased movement speed": {"explicit": "explicit.stat_2250533757"},

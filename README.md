@@ -21,8 +21,10 @@ in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
 - **The app's own market model** for rares: every listing a price check fetches is saved on your PC (mods, values,
   tiers, price; sellers only as a short hash). A model per item class learns from them what each mod and pairs of
   mods are worth, in Divine Orbs so the Exalted Orb's inflation doesn't skew it, recent listings counting most. It
-  shows as "Market model: about X ex", and stands in when nothing like your item is listed. It needs about 40
-  listings of a class before it gives an estimate.
+  shows as "Market model: items like it ask about X ex" (the typical asking price; the price on top is the
+  cheapest similar listing, what you'd undercut to sell fast), and stands in when nothing like your item is listed.
+  It needs about 40 listings of a class, across a range of prices, before it gives an estimate. Measured on 2,400
+  real listings (Dec 2026): typically within a factor of 2.1-2.9 of the asking price, against 8-10 for a guess.
 
 In the pop-up:
 

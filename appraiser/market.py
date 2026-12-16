@@ -32,6 +32,10 @@ def connect():
     store.ensure_dirs()
     db = sqlite3.connect(str(store.HOME / "market.sqlite"), timeout=10)
     db.execute(SCHEMA)
+    try:   # how many listings this one stands for (a seed samples 20 per price point; 1 = a natural sample)
+        db.execute("ALTER TABLE listing ADD COLUMN weight REAL DEFAULT 1")
+    except sqlite3.OperationalError:
+        pass                                             # already there
     return db
 
 
@@ -57,9 +61,10 @@ def mods_of(item):
     return out
 
 
-def record(league, listings, rates, cls=None):
+def record(league, listings, rates, cls=None, weight=1.0):
     """Save fetched listings (a later sighting only moves last_seen). cls: the item class when the caller knows it
-    (the search was for one class), else the listing's own."""
+    (the search was for one class), else the listing's own. weight: how many listings each stands for (a seed's
+    sample of a price point); a price check's own listings are a natural sample, 1."""
     if not listings:
         return
     now = time.time()
@@ -79,12 +84,12 @@ def record(league, listings, rates, cls=None):
         rows.append((r["id"], league, class_key(name), item.get("baseType", ""), item.get("ilvl", 0),
                      int(bool(item.get("corrupted"))), int(bool(item.get("fractured"))), quality, json.dumps(props),
                      json.dumps(mods_of(item)), amount, price.get("currency"), ex, ex / rates.get("divine", ex) if
-                     rates.get("divine") else None, lst.get("indexed"), seller, now, now))
+                     rates.get("divine") else None, lst.get("indexed"), seller, now, now, weight))
     with _lock:
         db = connect()
         try:
             with db:
-                db.executemany("INSERT INTO listing VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO "
+                db.executemany("INSERT INTO listing VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO "
                                "UPDATE SET last_seen=excluded.last_seen, amount=excluded.amount, ex=excluded.ex, "
                                "div=excluded.div", rows)
         finally:

@@ -68,7 +68,13 @@ class Model:
         self.bases = sorted(b for b, c in bases.items() if c >= max(3, 0.04 * n))
         self.pairs = []
         self.y = [math.log(max(r["div"], 1e-4)) for r in rows]
-        self.w = [0.5 ** (age_days(r["indexed"], now) / HALF_LIFE_DAYS) for r in rows]
+        # how common each listing's price is: a seed samples 20 per price point although cheap items are far more
+        # common, so without this an ordinary item gets the middle of the sample's prices (a 6 ex ring came out at
+        # 50 ex). Sampled rows (weight != 1) are scaled to average 1; a price check's own listings stay at 1.
+        sampled = [r.get("weight") or 1.0 for r in rows if (r.get("weight") or 1.0) != 1.0]
+        scale = sum(sampled) / len(sampled) if sampled else 1.0
+        self.w = [0.5 ** (age_days(r["indexed"], now) / HALF_LIFE_DAYS) *
+                  ((r.get("weight") or 1.0) / scale if (r.get("weight") or 1.0) != 1.0 else 1.0) for r in rows]
         self.rows = rows
         self.mean = None
         x1 = self.centre([self.vector(r, s) for r, s in zip(rows, stats)])
@@ -111,10 +117,10 @@ class Model:
         lin = sum(a * b for a, b in zip(self.centre([x])[0], self.beta))
         near = sorted((sum(w * (x[1 + j] - o[1 + j]) ** 2 for j, w in enumerate(self.dist_w)), i)
                       for i, o in enumerate(self.x) if i != skip)[:K]
-        logs = sorted(self.y[i] for _, i in near)
+        logs = sorted((self.y[i], self.w[i]) for _, i in near)
         cut = int(len(logs) * TRIM)
         kept = logs[cut:len(logs) - cut] or logs
-        knn = sum(kept) / len(kept)
+        knn = sum(y * w for y, w in kept) / (sum(w for _, w in kept) or 1.0)
         pick = {"ridge": lin, "knn": knn}.get(self.mode, (lin + knn) / 2)
         return pick, lin, knn
 
@@ -132,10 +138,12 @@ class Model:
             for i in test:
                 b, lin, knn = m.predict_log(self.rows[i])
                 for name, p in (("blend", b), ("ridge", lin), ("knn", knn)):
-                    errs[name].append(abs(p - self.y[i]))
-        self.error = {k: math.exp(pct(v, 0.5)) for k, v in errs.items() if v}
+                    errs[name].append((abs(p - self.y[i]), self.w[i]))
+        # weighted like the market: an error on a common cheap item counts for more than on a rare dear one
+        self.error = {k: math.exp(wpct(v, 0.5)) for k, v in errs.items() if v}
         self.mode = min(self.error, key=self.error.get)
-        self.within2 = sum(1 for e in errs[self.mode] if e <= math.log(2)) / max(1, len(errs[self.mode]))
+        e = errs[self.mode]
+        self.within2 = sum(w for x, w in e if x <= math.log(2)) / (sum(w for _, w in e) or 1.0)
         return self.error
 
 
@@ -144,6 +152,17 @@ def pct(values, q):
         return None
     s = sorted(values)
     return s[min(len(s) - 1, int(q * (len(s) - 1) + 0.5))]
+
+
+def wpct(pairs, q):
+    """Weighted percentile of [(value, weight)]."""
+    s = sorted(pairs)
+    total, run = sum(w for _, w in s), 0.0
+    for v, w in s:
+        run += w
+        if run >= q * total:
+            return v
+    return s[-1][0]
 
 
 def ridge(x, y, w, lam):
