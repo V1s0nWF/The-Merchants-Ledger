@@ -15,7 +15,7 @@ import urllib.error
 from collections import deque
 from urllib.parse import quote, urlparse
 
-from . import net, store
+from . import net, store, values
 
 SITE = "https://www.pathofexile.com"
 STATUS = "securable"                     # "Instant Buyout" listings: the price you could actually pay now
@@ -228,9 +228,9 @@ CATALOG = Catalog()
 
 # ------------------------------------------------------------------ searches
 def build_query(item, base, filters=(), count=None):
-    """The trade search for an item: uniques by name, everything else by base type; filters = [(id, min, max)]
-    where an id 'prop.pdps' is one of the item's own numbers (DPS, armour...) and anything else a mod's stat. With
-    count, any `count` of the mods must match (the item's own numbers always must)."""
+    """The trade search for an item: uniques by name, everything else by base type; filters = [(id, min, max)] or
+    [(id, min, max, must)] where an id 'prop.pdps' is one of the item's own numbers (DPS, armour...) and anything else
+    a mod's stat. With count, any `count` of the mods not marked must have to match; the rest always must."""
     q = {"status": {"option": STATUS}, "filters": {}}
     if base:
         q["type"] = base
@@ -239,6 +239,7 @@ def build_query(item, base, filters=(), count=None):
     tf, misc = {}, {}
     if item["rarity"] in ("Rare", "Magic", "Normal") and not item["unid"]:
         tf["rarity"] = {"option": "nonunique"}
+    filters = [tuple(f) + (True,) * (4 - len(f)) for f in filters]
     mods = [f for f in filters if not f[0].startswith("prop.")]
     if item["rarity"] in ("Normal", "Magic") and not mods and item["ilvl"]:
         tf["ilvl"] = {"min": item["ilvl"]}                   # a plain base is worth its item level
@@ -257,9 +258,12 @@ def build_query(item, base, filters=(), count=None):
         if part:
             q["filters"][key] = {"filters": part}
     if mods:
-        flt = [{"id": sid, **({"value": limits(lo, hi)} if limits(lo, hi) else {})} for sid, lo, hi in mods]
-        q["stats"] = [{"type": "count", "value": {"min": count}, "filters": flt} if count else
-                      {"type": "and", "filters": flt}]
+        def flt(rows):
+            return [{"id": sid, **({"value": limits(lo, hi)} if limits(lo, hi) else {})} for sid, lo, hi, _ in rows]
+        must = [f for f in mods if f[3] or not count]
+        maybe = [f for f in mods if not (f[3] or not count)]
+        q["stats"] = ([{"type": "and", "filters": flt(must)}] if must else []) + (
+            [{"type": "count", "value": {"min": count}, "filters": flt(maybe)}] if maybe else [])
     return {"query": q, "sort": {"price": "asc"}}
 
 
@@ -367,20 +371,25 @@ def mod_list(item):
     [{text, stat: (id, value) or None, kind}]. Two mods with the same stat (say two life mods) become one line with
     their total, the way the trade site counts them."""
     out = [{"text": "%s %s" % (label, fmt_num(item["props"][key])), "stat": ("prop." + key, item["props"][key]),
-            "kind": "property"} for key, label in PROPS if item["props"].get(key)]
+            "kind": "property", "tier": None, "weight": 3} for key, label in PROPS if item["props"].get(key)]
+    base = CATALOG.base_of(item)
     first = {}
     for m in [] if item["unid"] else item["mods"]:
         hit = CATALOG.stat_for(m, item["cls"])
+        tier = values.tier(base, m["text"], m.get("tier"))
         if hit and hit[0] in first and hit[1] is not None:
             earlier = out[first[hit[0]]]
             total = earlier["stat"][1] + hit[1]
             earlier["stat"] = (hit[0], total)
             if len(re.findall(r"\d+(?:\.\d+)?", earlier["text"])) == 1:
                 earlier["text"] = re.sub(r"\d+(?:\.\d+)?", "%g" % total, earlier["text"])
+            if tier and (not earlier["tier"] or tier[0] < earlier["tier"][0]):
+                earlier["tier"] = tier                 # two mods added up: the better of their tiers
             continue
         if hit:
             first[hit[0]] = len(out)
-        out.append({"text": m["text"], "stat": hit, "kind": m["kind"]})
+        out.append({"text": m["text"], "stat": hit, "kind": m["kind"], "tier": tier,
+                    "weight": values.weight(item, m["text"])})
     return out
 
 
@@ -394,7 +403,9 @@ BUILT_IN = {"implicit", "rune", "enchant"}     # come with the base or a socket,
 def default_choice(item, mods):
     """Which rows are ticked at first. Uniques: none (the name says enough). Weapons: the one DPS that matters
     (physical if it's most of it, elemental if that is, else the total), not the damage mods inside it. Armour: its
-    defences, not the mods inside them. Plus the item's own mods (not implicit, rune or enchant ones)."""
+    defences, not the mods inside them. Mods: the ones that add value (values.py): the slot's key mods at any tier,
+    other mods in the upper half of their tiers (or of unknown tier); not junk, not low tiers, not implicit, rune or
+    enchant mods."""
     if item["rarity"] == "Unique":
         return set()
     props = item["props"]
@@ -412,9 +423,19 @@ def default_choice(item, mods):
         if m["kind"] == "property":
             if m["stat"][0][5:] in pick:
                 chosen.add(i)
-        elif m["kind"] not in BUILT_IN and not any(c.match(m["text"]) for c in covered):
+        elif m["kind"] not in BUILT_IN and not any(c.match(m["text"]) for c in covered) and adds_value(m):
             chosen.add(i)
     return chosen
+
+
+def adds_value(m):
+    w, g = m.get("weight", 0), values.grade(m.get("tier"))
+    return w >= 3 or (w >= 0 and g in ("top", "good", None))
+
+
+def is_key(m):
+    """Always required in an automatic search: the item's own numbers and the slot's price-setting mods."""
+    return m["kind"] == "property" or m.get("weight", 0) >= 3
 
 
 def band_text(ratio):
@@ -436,21 +457,20 @@ def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
     def filters(r, rows=None):
         return {i: bounds[i] if i in bounds else value_band(mods[i]["stat"][1], r) for i in sorted(rows or chosen)}
 
-    props = {i for i in chosen if mods[i]["kind"] == "property"}
-    n = len(chosen) - len(props)
-    own = " + its own numbers" if props else ""
+    keys = {i for i in chosen if is_key(mods[i])}
+    others = chosen - keys
+    n = len(others)
     if auto and chosen:
-        # first try: the item's numbers and its mods (any n-1 of them with 3+); if nothing at all turns up, one
-        # looser try: just its numbers (DPS, armour: what mostly prices a weapon or armour), else any n-2 mods
-        first = (ratio, n - 1 if n >= 3 else None, None,
-                 ("any %d of %d mods" % (n - 1, n) if n >= 3 else "%d mod%s" % (n, "" if n == 1 else "s"))
-                 + own + ", %s of yours" % band_text(ratio))
-        steps = [first]
-        if props and n:
-            steps.append((ratio - 0.1, None, props, "its own numbers only, %s of yours" % band_text(ratio - 0.1)))
-        elif n >= 3:
-            steps.append((ratio - 0.1, n - 2, None, "any %d of %d mods, %s of yours" % (n - 2, n,
-                                                                                         band_text(ratio - 0.1))))
+        # first try: the key mods (and the item's own numbers) all, the other good mods all, or any n-1 of them
+        # with 3+; if nothing at all turns up, one looser try with just the key ones (or the best two mods)
+        parts = (["%d key" % len(keys)] if keys else []) + (
+            ["any %d of %d other mods" % (n - 1, n)] if n >= 3 else ["%d other" % n] if n else [])
+        steps = [(ratio, n - 1 if n >= 3 else None, None, " + ".join(parts) + ", %s of yours" % band_text(ratio))]
+        best = sorted(chosen, key=lambda i: (-mods[i].get("weight", 0), (mods[i].get("tier") or (99,))[0]))
+        loose = keys or set(best[:2])
+        if loose != chosen:
+            steps.append((ratio - 0.1, None, loose, "%s only, %s of yours" % (
+                "key mods" if keys else "best %d mods" % len(loose), band_text(ratio - 0.1))))
     elif chosen:
         what = "%d filter%s" % (len(chosen), "" if len(chosen) == 1 else "s")
         steps = [(ratio, None, None, what + (", your values" if bounds else ", %s of yours" % band_text(ratio)))]
@@ -461,7 +481,8 @@ def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
     result = body = used = used_filters = None
     for r, count, rows, what in steps:
         used_filters = filters(r, rows)
-        body = build_query(item, base, [(mods[i]["stat"][0], *used_filters[i]) for i in used_filters], count)
+        body = build_query(item, base, [(mods[i]["stat"][0], *used_filters[i], i in keys or not auto or not count)
+                                        for i in used_filters], count)
         result, used = search(league, body), what
         if result.get("total"):              # any listing will do: each costs a search from the shared limit
             break

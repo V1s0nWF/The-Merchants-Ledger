@@ -3,7 +3,7 @@ import calendar
 import time
 from urllib.parse import quote
 
-from . import store, trade
+from . import store, trade, values
 
 
 def money(ex, rates):
@@ -93,6 +93,8 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
                                                                " ex" if len(found["rows"]) == found["total"] else
                                                                " ex (cheapest %d)" % len(found["rows"])))
             out["lines"].append("Searched: " + found["searched"])
+            if 0 < found["total"] <= 2:
+                out["lines"].append("Only %d like it for sale: take the price as a rough guide" % found["total"])
             if not found["total"]:
                 out["lines"].append("None listed right now")
     if out["value"] is None and entry:                       # nothing listed now: what it sold for before
@@ -109,6 +111,13 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
     out["budget"] = trade.LIMITER.budget()
     out["money"] = money(out["value"], rates)
     out["verdict"] = verdict(item, out["value"], threshold, out["source"] == "trade")
-    if out["value"] is None and out["total"] == 0 and len(out["chosen"]) > 1:
-        out["verdict"] = ("unknown", "Nothing listed like this: untick a few mods to widen the search.")
+    strong, note = values.summary(out["mods"]) if item["rarity"] != "Unique" else (False, None)
+    if note:
+        out["lines"].insert(0, note)
+    if out["value"] is None and out["total"] == 0:
+        if strong:                                     # good mods nobody else is selling: don't say vendor it
+            out["verdict"] = ("keep", "Worth a closer look: strong mods, but nothing like it is listed. Check the "
+                                      "trade site before vendoring it.")
+        elif len(out["chosen"]) > 1:
+            out["verdict"] = ("unknown", "Nothing listed like this: untick a few mods to widen the search.")
     return out

@@ -13,6 +13,7 @@ import webbrowser
 
 from . import APP_NAME, NOTICE, VERSION
 from .appraise import fmt
+from . import values
 from .trade import value_band
 
 
@@ -409,6 +410,8 @@ class Popup:
         tag = "mod%d" % i
         x = pad + 12 * k
         text = m["text"] if len(m["text"]) <= 54 else m["text"][:52] + "…"
+        if m.get("weight", 0) >= 2 and m["stat"] and m["kind"] != "property":   # a mod buyers look for here
+            text = "★ " + text
         if self.compact:                               # one line each, cut to fit beside the values
             text = fit(text, F["row"], W - 2 * pad - (150 if self.editing else 100) * k - 20 * k)
         if not m["stat"]:
@@ -421,7 +424,7 @@ class Popup:
         if on:
             c.create_line(x + 3 * k, y + 4 * k + s * .55, x + s * .42, y + 4 * k + s * .8, x + s - 2.5 * k,
                           y + 4 * k + s * .25, fill=BG, width=max(2, round(1.8 * k)), tags=(tag,))
-        room = 150 * k if self.editing else 100 * k
+        room = 150 * k if self.editing else 120 * k
         t = c.create_text(x + 20 * k, y + 3 * k, anchor="nw", text=text, font=F["row"], fill=FG if on else DIM,
                           width=W - 2 * pad - room, tags=(tag,))
         right = W - pad - 12 * k
@@ -441,14 +444,21 @@ class Popup:
                 boxes.append(e)
             self.entries[i] = (boxes[1], boxes[0])
         else:
-            label = []
-            if m.get("kind", "explicit") not in ("explicit", "property"):
-                label.append(m["kind"])
+            # right to left: the searched range, the tier, the kind (fractured...) or "low value"
+            parts = []
             if on and used and any(v is not None for v in used):
-                label.append("–".join("" if v is None else "%g" % v for v in used))
-            if label:
-                c.create_text(right, y + 5 * k, anchor="ne", text="  ·  ".join(label), font=F["tiny"],
-                              fill=acc2 if on else DIM, tags=(tag,))
+                parts.append(("–".join("" if v is None else "%g" % v for v in used), acc2, F["tiny"]))
+            tier = m.get("tier")
+            if tier and tier[0]:
+                grade = values.grade(tier)
+                parts.append(("T%d" % tier[0], {"top": WARN, "good": FG2}.get(grade, DIM), F["tag"]))
+            if m.get("weight", 0) < 0:
+                parts.append(("low value", DIM, F["tiny"]))
+            elif m.get("kind", "explicit") not in ("explicit", "property"):
+                parts.append((m["kind"], DIM, F["tiny"]))
+            for text_, colour, font in parts:
+                item_ = c.create_text(right, y + 5 * k, anchor="ne", text=text_, font=font, fill=colour, tags=(tag,))
+                right = c.bbox(item_)[0] - 8 * k
         y1 = max(c.bbox(t)[3] + 4 * k, y + (26 * k if self.editing else 0))
         self.row_box(tag, y, y1, W, pad, k, lambda: self.flip(i))
         return y1

@@ -24,6 +24,12 @@ In the pop-up:
 - **Mods searched**: click a mod to tick or untick it; the market is checked again with your choice. Weapons and
   armour also list their own numbers (physical/elemental/total DPS, armour, evasion, energy shield, block, Spirit):
   a weapon is searched by the DPS that matters, not the damage mods already inside it.
+- **Tiers and key mods**: each mod shows its tier (T1 is the best roll). The game prints tiers with **Ctrl+Alt+C**;
+  for a plain Ctrl+C the app works them out from the game's own mod table. Mods buyers look for on that kind of item
+  are starred (movement speed on boots, skill levels on amulets and caster weapons, damage on weapons...), junk is
+  marked "low value". The search requires the key mods, uses the other good ones, and leaves out junk and low tiers,
+  so a pile of low rolls doesn't look like a valuable item. When nothing like a strong item is listed, it says to
+  take a closer look instead of vendoring it.
 - **Edit values**: type your own minimum and maximum for any row, like Exiled Exchange 2's filters, then Search
   (Enter) or Cancel (Esc). The pop-up takes the keyboard only while you type, then hands it back to the game.
 - Corrupted items are compared with corrupted ones, unidentified with unidentified.

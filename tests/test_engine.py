@@ -50,6 +50,7 @@ Adds 9 to 16 Physical Damage
 45% increased Physical Damage
 10% increased Attack Speed
 +80 to Accuracy Rating
++25% to Critical Damage Bonus
 """
 UNIQUE = """Item Class: Helmets
 Rarity: Unique
@@ -177,8 +178,10 @@ class Engine(unittest.TestCase):
         try:
             r = trade.price_item(item, "L", {"exalted": 1.0})
             self.assertEqual([p for p, _ in sent], ["search", "fetch"])            # one search, not three
-            group = sent[0][1]["query"]["stats"][0]
-            self.assertEqual((group["type"], group["value"]), ("count", {"min": 3}))  # any 3 of its 4 mods
+            groups = sent[0][1]["query"]["stats"]
+            searched = {f["id"] for g in groups for f in g["filters"]}
+            self.assertEqual(searched, {"explicit.ms", "explicit.life", "explicit.fire"})   # not the junk one
+            self.assertEqual([g["type"] for g in groups], ["and"])
             self.assertEqual(r["prices"], [4.0])
             trade.price_item(item, "L", {"exalted": 1.0})
             self.assertEqual(len(sent), 2)                                          # the same search: from cache
@@ -235,16 +238,21 @@ class Engine(unittest.TestCase):
         item = items.parse_item(WEAPON)
         self.assertEqual(item["props"], {"pdps": 88.5, "edps": 35.4, "dps": 123.9})
         trade.CATALOG.stats.update({"adds # to # physical damage": {"explicit": "explicit.adds_phys"},
-                                    "# to accuracy rating (local)": {"explicit": "explicit.acc"}})
+                                    "# to accuracy rating (local)": {"explicit": "explicit.acc"},
+                                    "#% to critical damage bonus": {"explicit": "explicit.critdmg"}})
         mods = trade.mod_list(item)
         picked = {mods[i]["text"] for i in trade.default_choice(item, mods)}
-        self.assertEqual(picked, {"Physical DPS 88.5", "+80 to Accuracy Rating"})
+        # the DPS that matters and the top-tier crit; not the damage mods inside the DPS, not low-tier accuracy
+        self.assertEqual(picked, {"Physical DPS 88.5", "+25% to Critical Damage Bonus"})
+        tiers = {m["text"]: m["tier"] for m in mods}
+        self.assertEqual(tiers["+80 to Accuracy Rating"], (7, 9))
+        self.assertEqual(tiers["+25% to Critical Damage Bonus"], (1, 6))
         q = trade.build_query(item, item["base"], [("prop.pdps", 71, 106)])["query"]
         self.assertEqual(q["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 71, "max": 106})
 
     def test_weapon_widens_to_its_own_numbers(self):
         item = items.parse_item(WEAPON)
-        trade.CATALOG.stats.update({"# to accuracy rating (local)": {"explicit": "explicit.acc"}})
+        trade.CATALOG.stats.update({"#% to critical damage bonus": {"explicit": "explicit.critdmg"}})
         trade.CATALOG.bases = ["Long Quarterstaff"]
         bodies = []
 
@@ -271,6 +279,26 @@ class Engine(unittest.TestCase):
             for ratio in (0.6, 0.8, 0.9, 1.0):
                 lo, hi = trade.value_band(value, ratio)
                 self.assertTrue(lo <= value <= hi, (value, ratio, lo, hi))
+
+    def test_tiers_and_what_buyers_want(self):
+        from appraiser import values
+        boots = {"cls": "Boots", "props": {}}
+        self.assertEqual(values.tier("Laced Boots", "35% increased Movement Speed"), (1, 6))
+        self.assertEqual(values.tier("Laced Boots", "15% increased Movement Speed"), (5, 6))
+        self.assertEqual(values.tier("Laced Boots", "15% increased Movement Speed", given=2), (2, 6))   # the game's
+        low_ms = {"kind": "explicit", "weight": values.weight(boots, "15% increased Movement Speed"), "tier": (5, 6)}
+        low_life = {"kind": "explicit", "weight": values.weight(boots, "+12 to maximum Life"), "tier": (8, 9)}
+        good_res = {"kind": "explicit", "weight": 1, "tier": (3, 8)}
+        light = {"kind": "explicit", "weight": values.weight(boots, "10% increased Light Radius"), "tier": (1, 3)}
+        self.assertEqual([trade.adds_value(m) for m in (low_ms, low_life, good_res, light)],
+                         [True, False, True, False])
+        q = trade.build_query({"rarity": "Rare", "unid": False, "ilvl": 80, "gem_level": None, "tier": None,
+                               "mods": [1], "stack": None, "corrupted": False},
+                              "Laced Boots", [("ms", 30, 40, True), ("life", 50, 70, False), ("fire", 20, 30, False),
+                                              ("cold", 20, 30, False)], count=2)["query"]
+        self.assertEqual([(g["type"], [f["id"] for f in g["filters"]]) for g in q["stats"]],
+                         [("and", ["ms"]), ("count", ["life", "fire", "cold"])])
+        self.assertEqual(q["stats"][1]["value"], {"min": 2})
 
     def test_links_carry_the_search(self):
         body = {"query": {"name": "Goldrim"}, "sort": {"price": "asc"}}
