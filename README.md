@@ -28,9 +28,14 @@ in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
 
 In the pop-up:
 
-- **Mods searched**: click a mod to tick or untick it; the market is checked again with your choice. Weapons and
-  armour also list their own numbers (physical/elemental/total DPS, armour, evasion, energy shield, block, Spirit):
-  a weapon is searched by the DPS that matters, not the damage mods already inside it.
+- **The price** is the cheapest similar listing, with a **SELL**, **VENDOR** or **KEEP** badge beside it and, under
+  it, what items like yours typically ask (the market model), or where the price is heading. While a search runs or
+  waits for the trade site, that line says so.
+- **The item's own numbers** (physical/elemental/total DPS, armour, evasion, energy shield, block, Spirit) are chips
+  under its name: lit ones are searched, click one to tick or untick it. A weapon is searched by the DPS that
+  matters, not the damage mods already inside it.
+- **Mods**: click a mod to tick or untick it; the market is checked again with your choice. Junk and low-tier mods
+  you haven't ticked fold into a "+N more" row; click it to see them.
 - **Tiers and key mods**: each mod shows its tier (T1 is the best roll). The game prints tiers with **Ctrl+Alt+C**;
   for a plain Ctrl+C the app works them out from the game's own mod table. Mods buyers look for on that kind of item
   are starred (movement speed on boots, skill levels on amulets and caster weapons, damage on weapons...), junk is
@@ -40,7 +45,7 @@ In the pop-up:
 - **Edit values**: type your own minimum and maximum for any row, like Exiled Exchange 2's filters, then Search
   (Enter) or Cancel (Esc). The pop-up takes the keyboard only while you type, then hands it back to the game.
 - Corrupted items are compared with corrupted ones, unidentified with unidentified.
-- **Cheapest listed**: the cheapest listings like yours. Click one and the app first checks it's still for sale
+- **Cheapest listed** (3 by default, up to 8 in the settings): the cheapest listings like yours. Click one and the app first checks it's still for sale
   (it's marked SOLD if not), then opens the search. **Open on trade site** links carry the search itself, so they
   never expire.
 - It hides after a few seconds, but stays while the mouse is on it.
