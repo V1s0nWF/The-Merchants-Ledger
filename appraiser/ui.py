@@ -14,7 +14,7 @@ import webbrowser
 from . import APP_NAME, NOTICE, VERSION
 from .appraise import fmt
 from . import values
-from .trade import value_band
+from .trade import fmt_num, value_band
 
 
 def fit(text, font, width):
@@ -33,6 +33,18 @@ def number(text):
         return float(text.strip().replace(",", "."))
     except ValueError:
         return None
+
+
+def item_totals(p):
+    """'214.2 DPS  ·  115.6 physical  ·  98.6 elemental' or 'Armour 888  ·  Energy Shield 342', '' for neither."""
+    dps = ["%s DPS" % fmt_num(p["dps"])] if p.get("dps") else []
+    if p.get("pdps") and p.get("edps"):              # only worth splitting when it has both
+        dps += ["%s physical" % fmt_num(p["pdps"]), "%s elemental" % fmt_num(p["edps"])]
+    defs = ["%s %s%s" % (label, fmt_num(p[key]), "%" if key == "block" else "") for key, label in
+            (("ar", "Armour"), ("ev", "Evasion"), ("es", "Energy Shield"), ("block", "Block"), ("spirit", "Spirit"))
+            if p.get(key)]
+    return "  ·  ".join(dps + defs)
+
 
 BG, PANEL, HOVER, FG, FG2, DIM, LINE = "#0b0f15", "#101722", "#18222f", "#e8edf3", "#a9b4c2", "#6f7c8c", "#1f2833"
 GOOD, WARN, BAD = "#5fd38d", "#f2b84b", "#f2647a"
@@ -222,7 +234,11 @@ class Popup:
         if bits:
             t = c.create_text(tx, y, anchor="nw", text="  ·  ".join(bits), font=F["tiny"], fill=DIM, width=inner)
             y = c.bbox(t)[3]
-        flags = (("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
+        totals = item_totals(item["props"])
+        if totals:                                     # the item's own DPS / defences, as the game shows them
+            t = c.create_text(tx, y + 3 * k, anchor="nw", text=totals, font=F["text"], fill=FG, width=inner)
+            y = c.bbox(t)[3]
+        flags =(("corrupted", "CORRUPTED", BAD), ("fractured", "FRACTURED", acc2), ("mirrored", "MIRRORED", FG2),
                  ("unid", "UNIDENTIFIED", WARN))
         badges = [(label, col) for flag, label, col in flags if item.get(flag)]
         badges += [("%d%% QUALITY" % item["quality"], FG2)] if item["quality"] else []

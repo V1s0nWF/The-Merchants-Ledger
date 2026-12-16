@@ -257,6 +257,9 @@ class Engine(unittest.TestCase):
     def test_weapon_dps_replaces_the_damage_mods_inside_it(self):
         item = items.parse_item(WEAPON)
         self.assertEqual(item["props"], {"pdps": 88.5, "edps": 35.4, "dps": 123.9})
+        from appraiser import ui
+        self.assertEqual(ui.item_totals(item["props"]), "123.9 DPS  ·  88.5 physical  ·  35.4 elemental")
+        self.assertEqual(ui.item_totals({"ar": 120, "block": 25}), "Armour 120  ·  Block 25%")
         trade.CATALOG.stats.update({"adds # to # physical damage": {"explicit": "explicit.adds_phys"},
                                     "# to accuracy rating (local)": {"explicit": "explicit.acc"},
                                     "#% to critical damage bonus": {"explicit": "explicit.critdmg"}})
