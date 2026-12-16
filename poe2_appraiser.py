@@ -17,7 +17,7 @@ from appraiser.tray import Tray
 from appraiser.updater import Updater
 
 CACHE_FOR = 900            # the same item copied again within 15 minutes reuses its answer
-TICK_WAIT_MS = 2000       # after a tick, wait this long for more ticks before searching
+TICK_WAIT_MS = 1500       # after a tick, wait this long for more ticks before searching
 HOTKEYS = {"settings": (0x0002, 0x20)}    # Ctrl+Space, only while the game (or our own window) is in front
 
 
@@ -114,11 +114,11 @@ class App:
             self.queue_job(*self.current, None, True)
 
     def recheck(self, chosen):
-        """A mod was ticked or unticked in the pop-up: search again with the new choice, after a 2-second pause that
+        """A mod was ticked or unticked in the pop-up: search again with the new choice, after a short pause (TICK_WAIT_MS) that
         each further click restarts, so ticking several boxes costs one search, not several."""
         if not self.current:
             return
-        self.popup.busy("Searching in 2 s...", spinning=False)
+        self.popup.busy("Searching in %g s..." % (TICK_WAIT_MS / 1000), spinning=False)
         self.chosen_now, copy = chosen, self.current
         if self.pending:
             self.root.after_cancel(self.pending)
