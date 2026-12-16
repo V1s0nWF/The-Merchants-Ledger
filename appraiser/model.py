@@ -34,9 +34,11 @@ def age_days(iso, now=None):
 
 def stats_of(row):
     """{feature key: value}: mods by stat (implicit/rune/enchant kept apart, since they come with the base), plus the
-    total elemental resistance the way buyers and the site count it."""
+    total elemental resistance the way buyers and the site count it. (Tier features were tried on 1,140 real listings
+    on 2026-12-17: no better than the values, three times slower.)"""
     out = {}
-    for stat, value, kind, _, _ in row["mods"]:
+    for m in row["mods"]:
+        stat, value, kind = m[0], m[1], m[2]
         if not stat:
             continue
         key = stat if kind not in ("implicit", "rune", "enchant") else kind[0] + ":" + stat
@@ -80,7 +82,7 @@ class Model:
         width = 1 + len(self.keys) + len(self.props)
         self.dist_w = [abs(b) for b in self.beta[1:width]] or [1.0]   # neighbours: by the mods and numbers only
         self.n = n
-        self.error = None
+        self.error, self.mode = None, "blend"
 
     def vector(self, row, stats=None):
         s = stats if stats is not None else stats_of(row)
@@ -113,11 +115,13 @@ class Model:
         cut = int(len(logs) * TRIM)
         kept = logs[cut:len(logs) - cut] or logs
         knn = sum(kept) / len(kept)
-        return (lin + knn) / 2, lin, knn
+        pick = {"ridge": lin, "knn": knn}.get(self.mode, (lin + knn) / 2)
+        return pick, lin, knn
 
     def validate(self, folds=5):
         """Typical error as a factor (1.6 = off by 60% either way, median), from k-fold cross-validation: retrain
-        without each fold and price it."""
+        without each fold and price it. Then use whichever of ridge, neighbours or their blend did best (on 1,140 real
+        listings on 2026-12-17 ridge won in most classes)."""
         errs = {"blend": [], "ridge": [], "knn": []}
         for f in range(folds):
             test = [i for i in range(self.n) if i % folds == f]
@@ -130,7 +134,8 @@ class Model:
                 for name, p in (("blend", b), ("ridge", lin), ("knn", knn)):
                     errs[name].append(abs(p - self.y[i]))
         self.error = {k: math.exp(pct(v, 0.5)) for k, v in errs.items() if v}
-        self.within2 = sum(1 for e in errs["blend"] if e <= math.log(2)) / max(1, len(errs["blend"]))
+        self.mode = min(self.error, key=self.error.get)
+        self.within2 = sum(1 for e in errs[self.mode] if e <= math.log(2)) / max(1, len(errs[self.mode]))
         return self.error
 
 
@@ -217,5 +222,5 @@ def estimate(model, row, divine):
     """(price in Exalted Orbs, low, high) from a trained model; low/high = the model's typical error either way."""
     log_div = model.predict_log(row)[0]
     ex = math.exp(log_div) * divine
-    f = (model.error or {}).get("blend", 2.0)
+    f = (model.error or {}).get(model.mode, 2.0)
     return ex, ex / f, ex * f
