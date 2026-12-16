@@ -28,16 +28,28 @@ class Messages(unittest.TestCase):
         app = poe2_appraiser.App()
         app.popup = FakePopup()
         app.current = ("text of B", {})
-        self.assertTrue(app.handle("result", ("text of A", result("A"))))    # A was copied first: too late
-        self.assertTrue(app.handle("result", ("text of B", result("B"))))
+        self.assertTrue(app.handle("result", ("text of A", None, result("A"))))    # A was copied first: too late
+        self.assertTrue(app.handle("result", ("text of B", None, result("B"))))
         self.assertEqual(app.popup.shown, ["B"])
         self.assertEqual([e["name"] for e in app.recent], ["B"])
         for name in "CDEFGHIJK":
             app.current = ("text of " + name, {})
-            app.handle("result", ("text of " + name, result(name)))
+            app.handle("result", ("text of " + name, None, result(name)))
         self.assertEqual(len(app.recent), 8)                                    # the newest eight
         self.assertEqual(app.recent[0]["name"], "K")
 
+
+    def test_an_older_search_for_the_same_item_is_dropped(self):
+        app = poe2_appraiser.App()
+        app.popup = FakePopup()
+        app.current = ("text", {})
+        app.chosen_now = {1, 2}                                          # the player has since ticked a second mod
+        app.handle("result", ("text", {1}, result("old ticks")))
+        app.pending = "waiting"                                          # and a tick's search is still waiting
+        app.handle("result", ("text", {1, 2}, result("waiting")))
+        app.pending = None
+        app.handle("result", ("text", {1, 2}, result("current")))
+        self.assertEqual(app.popup.shown, ["current"])
 
     def test_start_with_windows_command(self):
         from appraiser import winapi

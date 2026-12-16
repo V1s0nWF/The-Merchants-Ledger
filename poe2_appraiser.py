@@ -85,7 +85,7 @@ class App:
         item = items.parse_item(text)
         if not item:
             return
-        self.current = (text, item)
+        self.current, self.chosen_now = (text, item), None
         self.ui.put(("checking", item))   # before the job: a quick cached answer must not be covered by this
         self.queue_job(text, item, None)
 
@@ -100,7 +100,15 @@ class App:
     def search_with(self, chosen, bounds):
         """The pop-up's editor: search with the ticked rows and the values typed in."""
         if self.current:
+            self.cancel_pending()
+            self.chosen_now = set(chosen)
             self.queue_job(*self.current, chosen, False, bounds)
+
+    def cancel_pending(self):
+        """Drop a tick's search still waiting to start (another search replaces it)."""
+        if self.pending:
+            self.root.after_cancel(self.pending)
+            self.pending = None
 
     def check_listing(self, listing_id, query_id):
         """Is a listing still for sale? Asked off the window's thread; the answer goes back to the pop-up."""
@@ -111,6 +119,8 @@ class App:
     def go_live(self):
         """'Check live listings' on a unique priced by poe2scout."""
         if self.current:
+            self.cancel_pending()
+            self.chosen_now = None
             self.queue_job(*self.current, None, True)
 
     def recheck(self, chosen):
@@ -126,6 +136,8 @@ class App:
 
         def go():
             self.pending = None
+            if self.popup.editing:       # the editor opened meanwhile: its Search replaces this one
+                return
             if self.current is copy:     # still the same item: a new copy since then cancels this search
                 self.popup.busy("Searching...")
                 self.queue_job(*copy, self.chosen_now)
@@ -153,7 +165,7 @@ class App:
                     for old in [k for k, (t, _) in self.cache.items() if time.monotonic() - t > CACHE_FOR]:
                         del self.cache[old]
                 self.last_link = result["link"] or self.last_link
-                self.ui.put(("result", (text, result)))
+                self.ui.put(("result", (text, chosen, result)))
             except Exception as e:
                 store.log_error("price check failed", e)
                 self.ui.put(("failed", item))
@@ -223,8 +235,9 @@ class App:
         elif what == "failed":
             popup.show_checking(data, "Price check failed (details in errors.log).", failed=True)
         elif what == "result":
-            text, result = data
-            if self.current and text == self.current[0]:       # an older copy's answer arrives too late: drop it
+            text, chosen, result = data
+            stale = self.pending is not None or (self.chosen_now is not None and chosen != self.chosen_now)
+            if self.current and text == self.current[0] and not stale:   # an older search's answer: drop it
                 popup.show_result(result, self.recheck, self.go_live, self.search_with, self.check_listing)
                 self.remember(result)
         elif what == "listing":

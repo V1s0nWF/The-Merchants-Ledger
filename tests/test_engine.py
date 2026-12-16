@@ -300,6 +300,17 @@ class Engine(unittest.TestCase):
                          [("and", ["ms"]), ("count", ["life", "fire", "cold"])])
         self.assertEqual(q["stats"][1]["value"], {"min": 2})
 
+    def test_review_fixes_for_tiers(self):
+        from appraiser import values
+        self.assertIsNone(values.grade((4, None)))                       # printed tier, no table: not "low"
+        self.assertEqual(values.grade((2, None)), "top")
+        self.assertEqual(values.weight({"cls": "Boots", "props": {}}, "+3 Life Regeneration per second"), -1)
+        ring = items.parse_item("Item Class: Rings\nRarity: Rare\nX\nGold Ring\n--------\nItem Level: 80\n--------\n"
+                                "15% increased Rarity of Items found (implicit)\n--------\n+30% to Fire Resistance\n")
+        trade.CATALOG.stats.update({"#% increased rarity of items found": {"implicit": "implicit.rar"}})
+        mods = trade.mod_list(ring)
+        self.assertIsNone(mods[0]["tier"])                               # built-in mods get no tier
+
     def test_links_carry_the_search(self):
         body = {"query": {"name": "Goldrim"}, "sort": {"price": "asc"}}
         url = trade.link("Conquerors of Wraeclast", body)

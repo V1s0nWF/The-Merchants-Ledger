@@ -108,6 +108,8 @@ class Popup:
     def show_result(self, r, on_toggle, on_live=None, on_search=None, on_listing=None):
         was_editing = self.editing
         self.end_edit(refocus=was_editing)             # a search from the editor: back to the game
+        if self.r and self.r["item"] is r["item"] and self.r.get("trend") and not r.get("trend"):
+            r = dict(r, trend=self.r["trend"])        # the item's price trend outlives a re-search: keep its line
         self.r, self.item, self.on_toggle, self.on_live = dict(r), r["item"], on_toggle, on_live
         self.on_search, self.on_listing, self.notes = on_search, on_listing, {}
         self.draw(r["item"], self.r)
@@ -192,6 +194,7 @@ class Popup:
     def draw(self, item, r, status=None, spinning=True, cap=None, compact=False):
         """Draw the whole pop-up. If it would be taller than the screen, draw it again more compactly: mods on one
         line each, then fewer listings (they're all on the trade site anyway)."""
+        self.compact = compact
         c = self.c
         c.delete("all")
         self.spin = None
@@ -227,9 +230,9 @@ class Popup:
             y = self.badges(tx, y + 5 * k, badges, F, k)
         y += 12 * k
 
-        # the price, big, with the other currencies beside it
-        if r and r.get("money"):
-            ex, _, rest = r["money"].partition(" · ")
+        # the price, big, with the other currencies beside it ("—" without one, so the rows below never move)
+        if r:
+            ex, _, rest = r["money"].partition(" · ") if r.get("money") else ("—", "", "")
             v = c.create_text(pad, y, anchor="nw", text=ex, font=F["value"], fill=FG2 if status else FG)
             b = c.bbox(v)
             c.create_text(b[2] + 12 * k, b[3] - 6 * k, anchor="sw", text=rest.replace(" · ", "   "),
@@ -354,7 +357,6 @@ class Popup:
                 return self.draw(item, r, status, spinning, cap, compact=True)
             if rows:
                 return self.draw(item, r, status, spinning, len(rows) - 1, compact=True)
-        self.compact = compact
         shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
                                  tags=("shape",))
         c.tag_lower(shape)

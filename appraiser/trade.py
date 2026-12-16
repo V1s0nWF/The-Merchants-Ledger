@@ -376,7 +376,7 @@ def mod_list(item):
     first = {}
     for m in [] if item["unid"] else item["mods"]:
         hit = CATALOG.stat_for(m, item["cls"])
-        tier = values.tier(base, m["text"], m.get("tier"))
+        tier = values.tier(base, m["text"], m.get("tier")) if m["kind"] not in BUILT_IN else None
         if hit and hit[0] in first and hit[1] is not None:
             earlier = out[first[hit[0]]]
             total = earlier["stat"][1] + hit[1]

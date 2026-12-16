@@ -46,8 +46,8 @@ WANTED = {
     "jewel": [(r"critical (hit chance|damage bonus)", 2), (r"maximum energy shield", 2), (r"increased .*damage$", 1)],
 }
 JUNK = [r"light radius", r"stun threshold", r"thorns", r"reduced attribute requirements", r"accuracy rating$",
-        r"mana regeneration rate", r"life regeneration rate", r"to (strength|dexterity|intelligence)$",
-        r"when on (low|full) life", r"ailment threshold", r"reduced slowing potency"]
+        r"mana regeneration rate", r"life regeneration per second", r"to (strength|dexterity|intelligence)$",
+        r"reduced slowing potency"]
 
 
 def norm(text):
@@ -120,7 +120,9 @@ def grade(t):
     n, count = t
     if n <= 2:
         return "top"
-    return "good" if count and n <= (count + 1) // 2 else "low"
+    if not count:                                      # the game printed a tier but the table has no rows for it
+        return None
+    return "good" if n <= (count + 1) // 2 else "low"
 
 
 def summary(mods):
