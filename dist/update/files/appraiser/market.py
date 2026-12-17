@@ -17,6 +17,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS listing (
     seller TEXT, first_seen REAL, last_seen REAL)"""
 MARKUP = re.compile(r"\[([^\]|]*\|)?([^\]]*)\]")          # "[Critical|Critical Hit]" -> "Critical Hit"
 KINDS = ("implicit", "explicit", "fractured", "desecrated", "crafted", "rune", "enchant")
+PROPS = ("ar", "ev", "es", "pdps", "edps", "dps")       # the item's own numbers (the site's, at 20% quality)
 
 
 def class_key(name):
@@ -76,7 +77,7 @@ def record(league, listings, rates, cls=None, weight=1.0):
         if not (r.get("id") and rate and amount and item.get("rarity") == "Rare"):
             continue
         ex = amount * rate
-        props = {k: v for k, v in (item.get("extended") or {}).items() if k in ("ar", "ev", "es", "pdps", "edps", "dps")}
+        props = {k: v for k, v in (item.get("extended") or {}).items() if k in PROPS}
         name = cls or ((item.get("properties") or [{}])[0].get("name", ""))
         quality = next((int(re.sub(r"\D", "", p["values"][0][0]) or 0) for p in item.get("properties") or []
                         if p.get("name") == "Quality" and p.get("values")), 0)

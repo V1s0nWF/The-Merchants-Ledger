@@ -34,6 +34,7 @@ DEFAULT_RULES = {"search": [(5, 10), (15, 60), (30, 300)], "fetch": [(12, 4), (1
 # of the site for non-browser clients. shortcut: (10, 600) is the guess from those refusals; Limiter.learn_hidden()
 # tightens it from any further refusal and remembers that.
 HIDDEN = {"search": (10, 600)}
+TELLING = ("server", "retry-after", "cf-ray", "cf-mitigated")   # headers that say who refused a request
 
 
 class Busy(Exception):
@@ -84,7 +85,7 @@ class Limiter:
             store.save("trade-limits.json", {k: list(v) for k, v in self.hidden.items() if HIDDEN.get(k) != v})
         store.log_error(f"trade site refused a {policy} request it didn't count against its published limits: "
                         f"{n} in {period} s, retry after {wait:.0f} s; headers "
-                        f"{ {k: v for k, v in headers.items() if 'rate' in k.lower() or k.lower() in ('server', 'retry-after', 'cf-ray', 'cf-mitigated')} }")
+                        f"{ {k: v for k, v in headers.items() if 'rate' in k.lower() or k.lower() in TELLING} }")
 
     def wait_turn(self, policy, max_wait=120):
         """Sleep until one more request is safe, then count it. Raises Busy if that would take over max_wait."""

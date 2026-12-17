@@ -12,9 +12,9 @@ import threading
 import time
 from pathlib import Path
 
-from appraiser import APP_NAME, NOTICE, appraise, items, store, trade, ui, winapi
+from appraiser import APP_NAME, NOTICE, appraise, items, model, store, trade, ui, winapi
 from appraiser.scout import Scout
-from appraiser.tray import Tray
+from appraiser.tray import ICON, Tray
 from appraiser.updater import Updater
 
 CACHE_FOR = 900            # the same item copied again within 15 minutes reuses its answer
@@ -50,15 +50,26 @@ class App:
         self.scout.refresh(self.league)
 
     def keep_fresh(self):
-        """Load the data, then fresh poe2scout prices every hour for as long as the app runs."""
+        """Load the data, then fresh poe2scout prices every hour for as long as the app runs; the price models are
+        trained here too, so a price check never waits for one."""
         self.load_data()
-        while not self._stop.wait(3600):
+        while True:
+            self.warm_models()
+            if self._stop.wait(3600):
+                return
             self.scout.refresh(self.league)
 
     def set_league(self, league):
         self.league = league
         self.set_setting("league", league)
         threading.Thread(target=self.scout.refresh, args=(league,), daemon=True).start()   # its own hourly cache
+        threading.Thread(target=self.warm_models, daemon=True).start()          # that league's price models
+
+    def warm_models(self):
+        try:
+            model.warm(self.league)
+        except Exception as e:                        # a damaged database mustn't stop the app
+            store.log_error("training the price models failed", e)
 
     def set_setting(self, key, value):
         self.settings[key] = value
@@ -202,6 +213,8 @@ class App:
         import tkinter as tk
         self.root = root = tk.Tk()
         root.withdraw()
+        if ICON.exists():                              # the gem icon on every window (not Tk's feather)
+            root.iconbitmap(default=str(ICON))
         # pyw has no console: anything that breaks goes to errors.log instead of vanishing
         root.report_callback_exception = lambda kind, err, tb: store.log_error("window update failed", err)
         threading.excepthook = lambda a: store.log_error(f"{a.thread.name} thread failed", a.exc_value)
@@ -278,7 +291,8 @@ def check_file(path):
     print(f"{item['rarity']} {item['name']} ({item['base']}) in {app.league}")
     print(result["money"] or "no price")
     print(result["verdict"][1])
-    for line in result["lines"] + ([result["error"]] if result["error"] else []):
+    for line in ([result["model_line"]] if result.get("model_line") else []) + result["lines"] + (
+            [result["error"]] if result["error"] else []):
         print("  " + line)
     if result["link"]:
         print(result["link"])

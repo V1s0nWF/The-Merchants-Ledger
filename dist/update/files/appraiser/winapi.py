@@ -125,6 +125,23 @@ class Windows:
         point = self.w.POINT()
         return (point.x, point.y) if self.user.GetCursorPos(ctypes.byref(point)) else None
 
+    def work_area(self, x, y):
+        """(left, top, right, bottom) of the usable area (no taskbar) of the monitor at a point, or the nearest one:
+        so the pop-up opens on the screen the game is on, whatever its size or where it sits."""
+        w = self.w
+
+        class MonitorInfo(ctypes.Structure):
+            _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD)]
+        self.user.MonitorFromPoint.argtypes, self.user.MonitorFromPoint.restype = [w.POINT, w.DWORD], w.HANDLE
+        self.user.GetMonitorInfoW.argtypes = [w.HANDLE, ctypes.POINTER(MonitorInfo)]
+        info = MonitorInfo()
+        info.cbSize = ctypes.sizeof(MonitorInfo)
+        monitor = self.user.MonitorFromPoint(w.POINT(x, y), 2)          # MONITOR_DEFAULTTONEAREST
+        if not (monitor and self.user.GetMonitorInfoW(monitor, ctypes.byref(info))):
+            return None
+        r = info.rcWork
+        return r.left, r.top, r.right, r.bottom
+
     def focus(self, hwnd):
         """Hand focus back to a window (the game) when the panel closes. No keys are sent."""
         if hwnd and self.user.IsWindow(hwnd):

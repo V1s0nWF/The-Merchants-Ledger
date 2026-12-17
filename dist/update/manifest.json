@@ -1,33 +1,33 @@
 {
  "files": {
-  "appraiser/__init__.py": "7895091af56e220803d7fc4e2c6394f987a12dafdd2a0a6bbb22abc7d90ea5e9",
-  "appraiser/appraise.py": "2104702ba91da8a02ee58454fc57f084116a3d18b5e6dd70372170c27b86c3d3",
+  "appraiser/__init__.py": "5585e3055a1f21ea5863d9a9d4388612b57f7e5d55dd40c4362b87e3470ddda2",
+  "appraiser/appraise.py": "9adf2094ce856da95f4873a9788b906da2ac2cc9aa2a0a15813dfd75dce8b0a8",
   "appraiser/ed25519.py": "b262eddbbfd7d01815cc9e65dae087078102d15f8a791415b79c89695eab9d6a",
-  "appraiser/items.py": "520fe93b86b099324aa769642c0231be766e677bee555ca2a13f6e4b78d59724",
-  "appraiser/market.py": "f5afb71915aecd314774f945dc064bd71547abe0571dfdc277b1083eaa5ef8e1",
-  "appraiser/model.py": "714b3d41defa797a3eefa83d2136318f5c7d727fc5907aa04abeb744da38aa47",
+  "appraiser/items.py": "b98fdc5a9f2976ba1d1e8c8ab3bdc1c6cc1eae45b05352697d601dff8add962f",
+  "appraiser/market.py": "c8c12ff4a83a83f95439d74588f045c56fb254796ccb9a458e8138dc9e53f87a",
+  "appraiser/model.py": "1e3885bba79ebc9eef3e768d1972a43c0cf5f79fa1c41c70467d7c72a2a5120b",
   "appraiser/net.py": "b9e1b7b5b6d20ff4becc5ff264c786bf0f43bcd479d988598e6f239350055ccf",
   "appraiser/scout.py": "4a018be254b2e621229f73dffe3ab11efd915cf0c551158cd717fd6ffed98642",
   "appraiser/store.py": "b28550a3497c134f9472268df7963a5d30d2ae759a4cdbf6de0dc8b117f8dbed",
   "appraiser/tiers_data.py": "70fdd9f7dcf74797914b525ec291a1adf18d868c36fa21b76de81c3b9624d6c4",
-  "appraiser/trade.py": "219d5f31b858ec46112f6eef140279d5782c008349df77d672292ed26750e39d",
+  "appraiser/trade.py": "14787e2e4f88f8de3f7aaf260def568b54bbab6a4afd49e978899884bf1735e5",
   "appraiser/tray.py": "faf7b199754baa0f347c0c60bbb30031d39c104ad68c65045a42039895b4e634",
-  "appraiser/ui.py": "c9db2004cef5566b3415925f166dee8ea65bb687ab9e9896365300858f53fdc6",
+  "appraiser/ui.py": "3f4e2e3ff99639118f1e201fe642060b1e9b6cf13adcfafe3e628632bd56ae04",
   "appraiser/updater.py": "3b7d05407deb25dbef1fee7dec98993551520fb420a359ccd7499bb6d11df324",
-  "appraiser/values.py": "10f91e734238f2973d825b5af8e8e66bf94a0e11556c8b77a5d1e5af86ba7be8",
-  "appraiser/winapi.py": "01bba094a582f5010adc80af01bc17158c14cbf9458133491a81a849982f736a",
-  "assets/appraiser.ico": "5c855e5a9ff908e2b567cc5e2d40264004d9659251f195bde67b51a5f5c3c615",
+  "appraiser/values.py": "dc65672b7e186e3e2adc4a612ca4f75fcb43bb2c17085c91c3f097463e147960",
+  "appraiser/winapi.py": "0d4bb9f36fbe87c2fc293660e4fc74d51c486ccc7a60fe0d392285fa1eb6266d",
+  "assets/appraiser.ico": "8a73b81620b18c4ea21679c2a4efed65bfbaaa5d308ac733b71299dae7b4ccc6",
   "launcher.py": "4edf51dbeaf7528e107d3b513aa9f0030a6b0faaed7dd35ff365a41f2df8bd93",
-  "poe2_appraiser.py": "455de6531f7df6403d55dd2261bdc9e7cbf43266dc27794c8b64ef09194670fd",
+  "poe2_appraiser.py": "0bfb1a9b589f47aa6ad58ec751eae14a02b05e031854ca83158586fef03b0463",
   "update.json": "f86ec39143ecd9a82c44739a6d9463282287b84f4ce87ce6dd63ccda281c257f"
  },
  "notes": [
-  "A market model: every price check saves the listings it sees on your PC, and the app learns what each mod and pair of mods is worth per item class. It shows what items like yours typically ask, and prices an item when nothing like it is listed (after about 40 listings of a class).",
-  "No more 10-minute trade lockouts: the trade site also blocks about the 11th search in 10 minutes, which it doesn't announce. The app now stays under that, with a countdown of up to 2 minutes, and learns a tighter limit if the site ever refuses it.",
-  "Updated for 1.0: the mods buyers want per slot (trap, melee, minion and attack skill levels, mana on kill jewels, chaos resistance, armour applying to elemental damage on boots), checked against real listings.",
-  "Sanctified, Twice Corrupted, Vaal-cultivated and unrevealed-mod items are recognised, shown as badges and compared only with items like them.",
-  "Fixes and polish."
+  "A new look: five colour themes that each fit together (Vaal Gold, Kalguur Ember, Azmeri Verdant, Wraeclast Night, Ezomyte Ash), and an Ornate frame in the spirit of PoE2's own screens: gold-trim borders with gem studs, a rarity-tinted header, gem separators and serif titles. Pick them in Ctrl+Space.",
+  "A cleaner pop-up: the verdict is a badge beside the price, the item's DPS or armour are chips you click to search on, weak mods fold into '+N more', and a gear check is about half as tall.",
+  "Truer market-model estimates: it learns from your own price checks how far off its seed was, and corrects itself every hour (typically within x2 of what you'd see listed).",
+  "The pop-up opens on the monitor you're playing on, and fits inside it.",
+  "An update log in the settings, a new gem icon, and fixes and polish."
  ],
- "published": "2026-12-16T22:23:33+00:00",
- "version": "0.4.0"
+ "published": "2026-12-17T02:40:46+00:00",
+ "version": "0.5.0"
 }

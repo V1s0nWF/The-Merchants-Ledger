@@ -16,7 +16,7 @@ import time
 from . import market
 
 FIRE, COLD, LIGHT, ALL_RES = "stat_3372524247", "stat_4220027924", "stat_1671376347", "stat_2901986750"
-PROPS = ("pdps", "edps", "dps", "ar", "ev", "es")
+PROPS = market.PROPS
 MIN_ROWS = 40                 # fewer listings than this for a class: no estimate
 K, TRIM, RIDGE, PAIRS = 12, 0.2, 3.0, 8
 HALF_LIFE_DAYS = 7
@@ -89,6 +89,9 @@ class Model:
         self.dist_w = [abs(b) for b in self.beta[1:width]] or [1.0]   # neighbours: by the mods and numbers only
         self.n = n
         self.error, self.mode = None, "blend"
+        self.offset = 0.0                             # set by calibration (the player's own checks)
+        self.natural = []                             # the player's own listings kept out to calibrate with
+        self.seeded, self.league = False, None        # learnt from a seed (so it needs a shift), for which league
 
     def vector(self, row, stats=None):
         s = stats if stats is not None else stats_of(row)
@@ -205,22 +208,105 @@ def solve(a, b):
     return out
 
 
-def model_for(league, cls):
-    """The trained model for a class (retrained when the database has grown by a tenth, or after an hour)."""
+def model_for(league, cls, max_age=7200):
+    """The trained model for a class: retrained when the database has grown by a tenth or the model is older than
+    max_age (warm() retrains every hour in the background, so a price check normally finds a fresh one)."""
     key = (league, market.class_key(cls))
     rows = [r for r in market.rows(league, cls) if r["div"]]
     with _lock:
         have = _models.get(key)
-        if have and len(rows) < have[1] * 1.1 and time.time() - have[0] < 3600:
+        if have and len(rows) < have[1] * 1.1 and time.time() - have[0] < max_age:
             return have[2]
     divs = [r["div"] for r in rows]
     if len(rows) < MIN_ROWS or pct(divs, 0.9) < 10 * pct(divs, 0.1):
         return None           # too few, or all at one price level: it would call every item cheap (or dear)
-    m = Model(rows)
-    m.validate()
+    sampled = [r for r in rows if (r.get("weight") or 1.0) != 1.0]
+    if len(sampled) >= MIN_ROWS:      # a seed: learn from it, keep the player's own listings apart to correct it
+        m = Model(sampled)
+        m.seeded, m.natural = True, [r for r in rows if (r.get("weight") or 1.0) == 1.0]
+    else:                             # only the player's own listings: a natural sample, nothing to correct
+        m = Model(rows)
+    m.league = league
+    if have and have[1] == len(rows):     # the same listings, just older: the same method and error as last time
+        m.error, m.mode, m.within2 = have[2].error, have[2].mode, have[2].within2
+    else:                                 # cross-validation is 5/6 of the work: only when the data changed
+        m.validate()
+    calibrate_one(m, _calib.get(league, {}).get("offset", 0.0))
     with _lock:
         _models[key] = (time.time(), len(rows), m)
     return m
+
+
+def warm(league):
+    """Train every class's model now (about a second each), so a price check doesn't wait for it, then calibrate
+    the ones in use against the player's own checks. Run off the window's thread: at start, hourly and on a league
+    change."""
+    db = market.connect()
+    try:
+        classes = [c for (c,) in db.execute("SELECT DISTINCT cls FROM listing WHERE league=?", (league,))]
+    finally:
+        db.close()
+    for cls in classes:
+        model_for(league, cls, max_age=0)
+        time.sleep(0.5)       # a breather between classes: the game shouldn't feel a burst of work
+    with _lock:               # the cached ones: a price check may have stored its own meanwhile
+        models = [v[2] for k, v in _models.items() if k[0] == league]
+    calibrate(league, models)
+
+
+# ------------------------------------------------------------------ calibration to what the app actually shows
+# A seed samples prices evenly; the player's own checks are a natural sample of what the app shows, the cheapest
+# listing like an item. Measured on 2026-12-17 (90 such listings): the seed-only model was x4 too high on them, since
+# most items sit at the 1 ex floor and the trade site can't count past 10,000; shifting each class's estimates by
+# the typical gap cut the error from x4.6 to x2.5 (each listing judged by a shift fitted without it, which is
+# also how the '±×' shown is measured). Each class's shift is its own, pulled toward
+# all classes' while it has few of the player's listings. Models learnt from the player's own listings alone need no
+# shift.
+CALIB_PULL = 10           # the all-class shift counts as this many listings against a class's own
+_calib = {}               # league -> {"offset": all-class shift, "error": typical error left, "n": listings}
+
+
+def residuals(m):
+    """log(asked) - log(estimated) for the player's own listings kept out of a seed-trained model (weight exactly 1:
+    a seed's rows never are), so the shift and the error it leaves are measured on listings the model never saw."""
+    return [math.log(r["div"]) - m.predict_log(r)[0] for r in m.natural]
+
+
+def shift(ds, everyone):
+    """A class's shift: the median of its gaps, pulled toward the all-class one while it has few."""
+    own = ds[len(ds) // 2] if ds else everyone
+    return (len(ds) * own + CALIB_PULL * everyone) / (len(ds) + CALIB_PULL)
+
+
+def calibrate_one(m, everyone):
+    """Set a seed-trained model's shift; returns its gaps (none for a model that needs no shift)."""
+    if not m.seeded:
+        m.offset = 0.0
+        return []
+    ds = sorted(residuals(m))
+    m.offset = shift(ds, everyone)
+    return ds
+
+
+def calibrate(league, models):
+    """The all-class shift from every seed-trained model's natural listings, then each model's own, and the typical
+    error left over, each listing judged by a shift fitted without it (shown as '±×' once 20 or more tell it)."""
+    every = sorted(d for m in models if m.seeded for d in residuals(m))
+    everyone = every[len(every) // 2] if every else 0.0
+    left = []
+    for m in models:
+        ds = calibrate_one(m, everyone)
+        left += [abs(d - shift(ds[:i] + ds[i + 1:], everyone)) for i, d in enumerate(ds)]
+    left.sort()
+    _calib[league] = {"offset": everyone, "n": len(left),
+                      "error": math.exp(left[len(left) // 2]) if len(left) >= 20 else None}
+
+
+def shown_error(m):
+    """The typical error to show with an estimate: for a seed-trained model, measured on the player's own checks
+    when there are enough; else the model's cross-validation."""
+    measured = _calib.get(m.league, {}).get("error") if m.seeded else None
+    return measured or (m.error or {}).get(m.mode)
 
 
 # ------------------------------------------------------------------ the player's item, in the database's terms
@@ -239,7 +325,7 @@ def item_row(item, stat_for, quality_factor):
 
 def estimate(model, row, divine):
     """(price in Exalted Orbs, low, high) from a trained model; low/high = the model's typical error either way."""
-    log_div = model.predict_log(row)[0]
+    log_div = model.predict_log(row)[0] + model.offset
     ex = math.exp(log_div) * divine
-    f = (model.error or {}).get(model.mode, 2.0)
+    f = shown_error(model) or 2.0
     return ex, ex / f, ex * f

@@ -43,7 +43,7 @@ def fmt(n):
 def verdict(item, value, threshold, listed=False):
     """(kind, text). kind is keep, market, vendor or unknown. listed: the value is the cheapest live listing."""
     if item["stack"] is not None:
-        return "keep", "Keep it: currency. Trade it on the Currency Exchange if you don't need it."
+        return "keep", "Keep it: trade spares on the Currency Exchange."
     if value is None:
         return "unknown", "No price found: vendor it unless you want to use it."
     worth = ("similar ones start at %s ex" if listed else "worth about %s ex") % fmt(value)
@@ -62,7 +62,7 @@ def model_guess(item, league, rates):
         row = model.item_row(item, lambda mod: trade.CATALOG.stat_for(mod, item["cls"]),
                              lambda key: trade.at_full_quality(item, key))
         ex = model.estimate(m, row, rates["divine"])[0]
-        return ex, m.n, (m.error or {}).get(m.mode)
+        return ex, m.n, model.shown_error(m)
     except (sqlite3.Error, OSError, ValueError, ZeroDivisionError, OverflowError) as e:
         store.log_error(f"price model: {e}")
         return None
@@ -126,7 +126,9 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
                                                                                          usually))
             else:
                 # the cheapest similar listing is what to undercut; the model says what items like it are asking
-                out["lines"].append("Market model: items like it ask about %s ex%s" % (fmt(ex), usually))
+                # (shown under the price, where the two are compared)
+                out["model_line"] = "Items like it ask about %s ex  ·  market model%s" % (
+                    fmt(ex), ", ±×%.1f" % err if err else "")
     if out["value"] is None and entry:                       # nothing listed now: what it sold for before
         hist = scout.history(league, entry["ItemId"]) if entry.get("ItemId") else []
         if hist:
