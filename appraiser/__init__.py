@@ -1,12 +1,22 @@
 """PoE2 Appraiser: copy an item in Path of Exile 2 (Ctrl+C) and see what it's worth on the market."""
 
 APP_NAME = "PoE2 Appraiser"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 NOTICE = "This product isn't affiliated with or endorsed by Grinding Gear Games in any way."
 
 # Every version, newest first: (version, date, what changed). The settings window shows it as the update log; the
 # first entry's notes are what an update announces (WHATS_NEW).
 CHANGELOG = [
+    ("0.5.0", "Dec 17 2026", [
+        "A new look: five colour themes that each fit together (Vaal Gold, Kalguur Ember, Azmeri Verdant, Wraeclast "
+        "Night, Ezomyte Ash), and an Ornate frame in the spirit of PoE2's own screens: gold-trim borders with gem "
+        "studs, a rarity-tinted header, gem separators and serif titles. Pick them in Ctrl+Space.",
+        "A cleaner pop-up: the verdict is a badge beside the price, the item's DPS or armour are chips you click to "
+        "search on, weak mods fold into '+N more', and a gear check is about half as tall.",
+        "Truer market-model estimates: it learns from your own price checks how far off its seed was, and corrects "
+        "itself every hour (typically within x2 of what you'd see listed).",
+        "The pop-up opens on the monitor you're playing on, and fits inside it.",
+        "An update log in the settings, a new gem icon, and fixes and polish."]),
     ("0.4.0", "Dec 17 2026", [
         "A market model: every price check saves the listings it sees on your PC, and the app learns what each mod "
         "and pair of mods is worth per item class. It shows what items like yours typically ask, and prices an item "
