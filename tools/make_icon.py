@@ -1,63 +1,76 @@
-"""Draw the app's icon (a gold hexagon) as a multi-size .ico, standard library only.
+"""Draw the app's icon as a multi-size .ico, standard library only: the pop-up's cut-gem mark on a dark tile with
+bronze trim, in the Vaal Gold theme (from 32 px a double frame, from 48 px gem studs on the corners, like the Ornate
+pop-up).
 
     py -3 tools/make_icon.py
 """
-import math
 import struct
 import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ACCENT = (214, 170, 82)
-BG = (20, 17, 13)
+BG, ACC, ACC2, LIGHT = (14, 12, 9), (201, 163, 91), (233, 208, 143), (250, 238, 200)
+SAMPLES = 4                                     # per axis, per pixel: smooth edges
 
 
-def hexagon(cx, cy, r):
-    return [(cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a))) for a in range(-90, 270, 60)]
+def mix(a, b, t):
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
 
 
-def inside(px, py, poly):
-    hit = False
-    j = len(poly) - 1
-    for i in range(len(poly)):
-        xi, yi = poly[i]
-        xj, yj = poly[j]
-        if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi) + xi:
-            hit = not hit
-        j = i
-    return hit
+def in_tile(x, y, s):
+    """Inside the tile: a square with rounded corners."""
+    r = s * 0.2
+    dx, dy = min(x, s - x), min(y, s - y)
+    if dx < 0 or dy < 0:
+        return False
+    return dx >= r or dy >= r or (r - dx) ** 2 + (r - dy) ** 2 <= r * r
 
 
-def rounded(px, py, size, radius):
-    x = min(px, size - px)
-    y = min(py, size - py)
-    if x >= radius or y >= radius:
-        return x >= 0 and y >= 0
-    return (radius - x) ** 2 + (radius - y) ** 2 <= radius ** 2
+def gem(x, y, cx, cy, r):
+    """Distance inside a diamond (rotated square) of radius r, negative outside."""
+    return r - (abs(x - cx) + abs(y - cy))
+
+
+def colour(x, y, s):
+    """The colour at a point of an s-pixel icon, or None outside it."""
+    if not in_tile(x, y, s):
+        return None
+    c = s / 2
+    line = max(1.0, s * 0.032)                  # stroke width
+    edge = min(x, y, s - x, s - y)
+    small = s < 24                              # the tray's 16-20 px: no frame, a bigger gem
+    if s >= 32 and line * 1.9 < edge < line * 2.5:            # the double frame's thin inner line
+        return mix(BG, ACC, 0.5)
+    if not small and edge < line:                             # the outer frame
+        return ACC
+    if s >= 48:                                               # cut-gem studs on the corners
+        for sx, sy in ((s * .2, s * .2), (s * .8, s * .2), (s * .2, s * .8), (s * .8, s * .8)):
+            d = gem(x, y, sx, sy, s * 0.07)
+            if d >= 0:
+                return ACC2 if d > s * 0.03 else ACC
+    d = gem(x, y, c, c, s * (0.46 if small else 0.36))       # the gem: outline, dark body, bright core
+    if 0 <= d < line * 1.4:
+        return ACC
+    if d >= 0:
+        core = gem(x, y, c, c, s * (0.22 if small else 0.17))
+        if core >= 0:
+            return LIGHT if (x < c and y < c) else ACC2      # one facet catches the light
+        return mix(BG, ACC, 0.16)
+    return BG
 
 
 def draw(size):
-    c = size / 2
-    outer, outer_in = hexagon(c, c, size * 0.40), hexagon(c, c, size * 0.31)
-    core = hexagon(c, c, size * 0.19)
-    n = 4  # supersampling per axis
     rows = []
     for y in range(size):
-        row = bytearray([0])  # PNG filter byte
+        row = bytearray([0])                                  # PNG filter byte: none
         for x in range(size):
-            acc = [0, 0, 0, 0]
-            for sy in range(n):
-                for sx in range(n):
-                    px, py = x + (sx + .5) / n, y + (sy + .5) / n
-                    if not rounded(px, py, size, size * 0.22):
-                        continue
-                    ring = inside(px, py, outer) and not inside(px, py, outer_in)
-                    col = ACCENT if ring or inside(px, py, core) else BG
-                    acc[0] += col[0]; acc[1] += col[1]; acc[2] += col[2]; acc[3] += 255
-            k = n * n
-            a = acc[3] // k
-            n = max(1, acc[3] // 255)
-            row += bytes([acc[0] // n, acc[1] // n, acc[2] // n, a]) if a else b"\0\0\0\0"
+            r = g = b = a = 0
+            for sy in range(SAMPLES):
+                for sx in range(SAMPLES):
+                    col = colour(x + (sx + .5) / SAMPLES, y + (sy + .5) / SAMPLES, size)
+                    if col:
+                        r, g, b, a = r + col[0], g + col[1], b + col[2], a + 1
+            row += bytes([r // a, g // a, b // a, round(255 * a / SAMPLES ** 2)]) if a else b"\0\0\0\0"
         rows.append(bytes(row))
     return png(size, b"".join(rows))
 
@@ -80,8 +93,11 @@ def ico(images):
 
 
 if __name__ == "__main__":
-    sizes = [16, 24, 32, 48, 64, 128, 256]
-    images = [(s, draw(s)) for s in sizes]
+    images = [(s, draw(s)) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)]
     (ROOT / "assets").mkdir(exist_ok=True)
     (ROOT / "assets" / "appraiser.ico").write_bytes(ico(images))
+    for s, data in images:                                    # previews to look at (not shipped)
+        if s in (16, 32, 256):
+            (ROOT / "build").mkdir(exist_ok=True)
+            (ROOT / "build" / ("icon%d.png" % s)).write_bytes(data)
     print("wrote assets/appraiser.ico")

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from appraiser import APP_NAME, NOTICE, appraise, items, model, store, trade, ui, winapi
 from appraiser.scout import Scout
-from appraiser.tray import Tray
+from appraiser.tray import ICON, Tray
 from appraiser.updater import Updater
 
 CACHE_FOR = 900            # the same item copied again within 15 minutes reuses its answer
@@ -209,6 +209,8 @@ class App:
         import tkinter as tk
         self.root = root = tk.Tk()
         root.withdraw()
+        if ICON.exists():                              # the gem icon on every window (not Tk's feather)
+            root.iconbitmap(default=str(ICON))
         # pyw has no console: anything that breaks goes to errors.log instead of vanishing
         root.report_callback_exception = lambda kind, err, tb: store.log_error("window update failed", err)
         threading.excepthook = lambda a: store.log_error(f"{a.thread.name} thread failed", a.exc_value)

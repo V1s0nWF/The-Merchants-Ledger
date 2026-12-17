@@ -16,7 +16,7 @@ import time
 from . import market
 
 FIRE, COLD, LIGHT, ALL_RES = "stat_3372524247", "stat_4220027924", "stat_1671376347", "stat_2901986750"
-PROPS = ("pdps", "edps", "dps", "ar", "ev", "es")
+PROPS = market.PROPS
 MIN_ROWS = 40                 # fewer listings than this for a class: no estimate
 K, TRIM, RIDGE, PAIRS = 12, 0.2, 3.0, 8
 HALF_LIFE_DAYS = 7

@@ -1,9 +1,11 @@
-"""The price pop-up and the settings window, in The Tenno Collective's look and motion.
+"""The price pop-up and the settings window.
 
-The pop-up is one canvas drawn in a single pass (no stacked widgets, so nothing flickers): a rounded dark panel with
-a 1-pixel accent border, a hexagon mark, small uppercase headings, inner panels for mods and listings. It fades and
-slides in, glides to a new height when its content changes, and fades out. It never takes focus from the game
-(clicks land on it, keys stay with the game), and it stays while the mouse is on it.
+The pop-up is one canvas drawn in a single pass (no stacked widgets, so nothing flickers): the item's name and its
+numbers as chips, the price with a verdict badge, the mods, the cheapest listings, a one-line footer. Its colours come
+from a theme (THEMES), and the Ornate frame dresses it like PoE2's own screens: a double border with gem studs, a
+rarity-tinted header, gem separators, serif titles. It fades and slides in, glides to a new height when its content
+changes, and fades out. It never takes focus from the game (clicks land on it, keys stay with the game), and it stays
+while the mouse is on it.
 """
 import math
 import time
@@ -98,6 +100,7 @@ OLD_THEMES = {"Teal": "Wraeclast Night", "Gold": "Vaal Gold", "Ember": "Kalguur 
 # Item rarities keep the game's own meaning (and close to its colours) in every theme
 RARITY = {"Unique": "#d4884b", "Rare": "#e8d36a", "Magic": "#8f9bff", "Gem": "#3cc2b6", "Currency": "#c9b98f"}
 VERDICT = {}
+BG = PANEL = HOVER = FG = FG2 = DIM = LINE = GOOD = WARN = BAD = ""   # the chosen theme's, set by accent()
 HEAD, TEXT, SERIF = "Bahnschrift", "Segoe UI", "Palatino Linotype"   # Palatino: Windows' closest to PoE's Fontin
 KEY = "#010203"            # painted in this colour = see-through: the rounded corners
 FADE_IN, FADE_OUT, GLIDE = 0.16, 0.28, 0.16   # seconds: appear quickly, leave gently
@@ -621,8 +624,8 @@ class Popup:
             t = c.create_text(right - 12 * k, y + 5 * k, anchor="ne", text=text, font=F["head"], fill=colour,
                               tags=(tag,))
             x0, y0, xx1, y1 = c.bbox(t)
-            b = c.create_polygon(rounded(x0 - 12 * k, y0 - 5 * k, xx1 + 12 * k, y1 + 5 * k, 6 * k), smooth=True,
-                                 fill=fill, outline=acc, tags=(tag,))
+            c.create_polygon(rounded(x0 - 12 * k, y0 - 5 * k, xx1 + 12 * k, y1 + 5 * k, 6 * k), smooth=True,
+                             fill=fill, outline=acc, tags=(tag,))
             c.tag_raise(t)
             c.tag_bind(tag, "<Button-1>", lambda e, a=action: a())
             c.tag_bind(tag, "<Enter>", lambda e: c.configure(cursor="hand2"))

@@ -219,8 +219,8 @@ class Engine(unittest.TestCase):
                                                         "Shields")],
                          ["quarterstaff", "quarterstaff", "focus", "dagger", "body armour", "boot", "glove", "shield",
                           "shield"])
-        listing = {"id": "abc", "listing": {"price": {"amount": 2, "currency": "divine"}, "indexed": "2026-12-16T01:00:00Z",
-                                            "account": {"name": "Someone"}},
+        listing = {"id": "abc", "listing": {"price": {"amount": 2, "currency": "divine"},
+                                            "indexed": "2026-12-16T01:00:00Z", "account": {"name": "Someone"}},
                    "item": {"rarity": "Rare", "baseType": "Lattice Sandals", "ilvl": 80, "extended": {"es": 41},
                             "properties": [{"name": "Boots", "values": []}],
                             "explicitMods": [{"description": "+85 to maximum [Life|Life]",
