@@ -1,76 +1,113 @@
-# PoE2 Appraiser
+<h1 align="center">PoE2 Appraiser</h1>
 
-Hover an item in Path of Exile 2, press **Ctrl+C**, and a small pop-up next to the mouse tells you what it's worth
-in Exalted Orbs, Divine Orbs and Chaos Orbs, and what to do with it:
+<p align="center">
+  <b>A price checker for Path of Exile 2.</b><br>
+  Hover an item, press <b>Ctrl+C</b>, and see what it's worth, and whether to sell it, vendor it or keep it.
+</p>
 
-- **Sell it on the market**: it's worth at least your "worth selling" price (3 Exalted unless you change it).
-- **Vendor it**: cheaper than that, not worth the time to list.
-- **Keep it**: currency. Trade it on the in-game Currency Exchange if you don't need it.
+<p align="center">
+  <a href="https://github.com/V1s0nWF/poe2-appraiser/raw/main/download/PoE2Appraiser-windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-16_MB-c9a35b?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <br>
+  <a href="https://github.com/V1s0nWF/poe2-appraiser/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/V1s0nWF/poe2-appraiser?label=latest&color=7d715d"></a>
+  &nbsp;Windows 10 and 11 · free · nothing to install · updates itself
+</p>
+
+<p align="center"><img src="docs/popup.png" alt="The price pop-up for a pair of boots" width="350"></p>
+
+## Get started
+
+1. **Download** [PoE2Appraiser-windows.zip](https://github.com/V1s0nWF/poe2-appraiser/raw/main/download/PoE2Appraiser-windows.zip) and unzip it anywhere.
+2. **Run** `PoE2 Appraiser.exe`. It sits in the tray, at the bottom right of the taskbar.
+3. **In the game**, hover an item and press **Ctrl+C**. The price pops up next to the mouse.
+
+**Ctrl+Space** in the game opens the settings. If Windows shows "Windows protected your PC" the first time, click
+**More info**, then **Run anyway**. The app isn't signed with a paid certificate, so Windows doesn't know it yet.
+
+## What the pop-up shows
+
+| | |
+|---|---|
+| **The price** | The cheapest item like yours for sale right now, in Exalted, Divine and Chaos Orbs. |
+| **A verdict** | **SELL** it, **VENDOR** it (worth less than 3 Exalted, or your own limit), or **KEEP** it (currency). |
+| **What items like it ask** | The app's own market model, from the listings it has seen. |
+| **Its mods and tiers** | Click a mod to search with or without it. **Edit values** lets you type your own min and max. Ctrl+Alt+C gives the game's exact tiers. |
+| **The cheapest listings** | Click one: the app checks it's still for sale, then opens the trade site. |
 
 ## Where prices come from
 
-- **Live listings on the official trade site** (Instant Buyout only) for rares and magic items: their base type and
-  mods, each within a band around your roll (80-120% by default). One search covers most items (any n-1 of n mods);
-  only when nothing turns up does it widen once. The price is the cheapest similar listing: nobody pays more for
-  yours than for that. The range listed is shown under it.
-- The trade site allows only a few searches a minute for your whole connection (your browser included), so searches
-  are saved: identical ones are reused for 15 minutes, uniques use poe2scout's price unless you press **Check live
-  listings** or tick a mod, and the pop-up shows how many searches are left.
-- **[poe2scout](https://poe2scout.com)** for currency, gems, runes and other stackables, uniques, exchange rates,
-  and, when nothing is listed right now, for what the item sold for before.
-- **The app's own market model** for rares: every listing a price check fetches is saved on your PC (mods, values,
-  tiers, price; sellers only as a short hash). A model per item class learns from them what each mod and pairs of
-  mods are worth, in Divine Orbs so the Exalted Orb's inflation doesn't skew it, recent listings counting most. It
-  shows as "Market model: items like it ask about X ex" (the typical asking price; the price on top is the
-  cheapest similar listing, what you'd undercut to sell fast), and stands in when nothing like your item is listed.
-  It needs about 40 listings of a class, across a range of prices, before it gives an estimate. Measured on 2,400
-  real listings (Dec 2026): typically within a factor of 2.1-2.9 of the asking price, against 8-10 for a guess.
+- **The official trade site**: live Instant Buyout listings for rares and magic items, the prices anyone can pay now.
+  Your item's DPS or defences and its best mods are matched against items about as good.
+- **[poe2scout](https://poe2scout.com)**: currency, uniques, gems and runes, with where their price is heading,
+  and past prices when nothing is listed.
+- **The app's market model**: every check saves the listings it sees, on your PC only. It learns what each mod is
+  worth and gives an estimate even when nothing like your item is listed.
 
-In the pop-up:
+## Make it yours
 
-- **The price** is the cheapest similar listing, with a **SELL**, **VENDOR** or **KEEP** badge beside it and, under
-  it, what items like yours typically ask (the market model), or where the price is heading. While a search runs or
-  waits for the trade site, that line says so.
-- **The item's own numbers** (physical/elemental/total DPS, armour, evasion, energy shield, block, Spirit) are chips
-  under its name: lit ones are searched, click one to tick or untick it. A weapon is searched by the DPS that
-  matters, not the damage mods already inside it.
-- **Mods**: click a mod to tick or untick it; the market is checked again with your choice. Junk and low-tier mods
-  you haven't ticked fold into a "+N more" row; click it to see them.
-- **Tiers and key mods**: each mod shows its tier (T1 is the best roll). The game prints tiers with **Ctrl+Alt+C**;
-  for a plain Ctrl+C the app works them out from the game's own mod table. Mods buyers look for on that kind of item
-  are starred (movement speed on boots, skill levels on amulets and caster weapons, damage on weapons...), junk is
-  marked "low value". The search requires the key mods, uses the other good ones, and leaves out junk and low tiers,
-  so a pile of low rolls doesn't look like a valuable item. When nothing like a strong item is listed, it says to
-  take a closer look instead of vendoring it.
-- **Edit values**: type your own minimum and maximum for any row, like Exiled Exchange 2's filters, then Search
-  (Enter) or Cancel (Esc). The pop-up takes the keyboard only while you type, then hands it back to the game.
-- Corrupted items are compared with corrupted ones, unidentified with unidentified.
-- **Cheapest listed** (3 by default, up to 8 in the settings): the cheapest listings like yours. Click one and the app first checks it's still for sale
-  (it's marked SOLD if not), then opens the search. **Open on trade site** links carry the search itself, so they
-  never expire.
-- It hides after a few seconds, but stays while the mouse is on it.
+Five colour themes, and an **Ornate** frame in the spirit of PoE2's own screens (or **Clean**). Change them with
+Ctrl+Space.
 
-**Ctrl+Space** in the game (or Settings in the tray menu) opens the settings: your **recent checks** (click one to
-open its search), league, "worth selling" price, how closely rolls must match, how many listings to show, how long
-the pop-up stays, size, opacity, **Start with Windows**, and the **update log** (every version's changes). Five
-**themes**, each a whole colour scheme made to fit together: Vaal Gold (warm black and bronze, like the game's stash
-and tooltips), Kalguur Ember, Azmeri Verdant, Wraeclast Night and Ezomyte Ash. The **Ornate** frame adds gold-trim
-borders with gem studs, a rarity-tinted header, gem separators and serif titles, in the spirit of PoE2's own screens
-(drawn by the app, not taken from the game); **Clean** keeps it plain.
-Updates are signed and install themselves at the next start.
+<p align="center"><img src="docs/themes.png" alt="The five themes: Vaal Gold, Kalguur Ember, Azmeri Verdant, Wraeclast Night, Ezomyte Ash"></p>
 
-## Fair play
+<details>
+<summary><b>All settings</b></summary>
+<br>
 
-The app never touches the game: no memory reading, no injected code, no packet reading, and it never presses keys
-or moves the mouse. It reads the clipboard only after you copy an item yourself, once per copy. Trade-site requests
-stay inside the limits the site states with every answer.
+League, the price worth selling from, how closely rolls must match, how many listings to show, how long the pop-up
+stays, size, opacity, Start with Windows, your recent checks, and the update log.
 
-This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+<p align="center"><img src="docs/settings.png" alt="The settings window" width="760"></p>
+</details>
 
-## Run from source
+## Questions
+
+<details>
+<summary><b>Is it allowed? Will it get me banned?</b></summary>
+<br>
+
+The app never touches the game: no reading of its memory, no injected code, no reading of its network traffic, and
+it never presses keys or moves the mouse. It only reads the clipboard after you press Ctrl+C yourself, the same way
+Exiled Exchange 2 and Awakened PoE Trade have worked for years. Grinding Gear Games doesn't officially endorse any
+third-party tool, and its trade site isn't a documented public API.
+</details>
+
+<details>
+<summary><b>Why does it sometimes count down before searching?</b></summary>
+<br>
+
+The trade site allows only about 10 searches per 10 minutes for your whole internet connection, your browser
+included, and blocks it for 10 minutes if you go over. The app spaces its searches out to stay under that, and
+reuses a search for 15 minutes if you check the same item again.
+</details>
+
+<details>
+<summary><b>How does it update?</b></summary>
+<br>
+
+By itself: it checks every few hours (or use **Check for updates** in the tray menu) and installs signed updates at
+the next start. Every version's changes are in the update log in the settings and on the
+[releases page](https://github.com/V1s0nWF/poe2-appraiser/releases).
+</details>
+
+<details>
+<summary><b>How do I remove it?</b></summary>
+<br>
+
+Turn off **Start with Windows** in the settings, choose **Quit** in the tray menu, then delete the app's folder and
+`%USERPROFILE%\.poe2_appraiser` (its settings and saved prices).
+</details>
+
+<details>
+<summary><b>For developers: run from source</b></summary>
+<br>
 
 Python 3.11+ on Windows, standard library only:
 
-    pyw -3 poe2_appraiser.py
-    py -3 poe2_appraiser.py --check item.txt     # price an item saved as text, without the game
-    py -3 -m unittest discover -s tests
+    pyw -3 poe2_appraiser.py                       # run it
+    py -3 poe2_appraiser.py --check item.txt       # price an item saved as text, without the game
+    py -3 -m unittest discover -s tests            # the tests
+</details>
+
+---
+
+<sub>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</sub>
