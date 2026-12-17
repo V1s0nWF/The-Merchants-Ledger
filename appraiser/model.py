@@ -227,7 +227,10 @@ def model_for(league, cls, max_age=7200):
     else:                             # only the player's own listings: a natural sample, nothing to correct
         m = Model(rows)
     m.league = league
-    m.validate()
+    if have and have[1] == len(rows):     # the same listings, just older: the same method and error as last time
+        m.error, m.mode, m.within2 = have[2].error, have[2].mode, have[2].within2
+    else:                                 # cross-validation is 5/6 of the work: only when the data changed
+        m.validate()
     calibrate_one(m, _calib.get(league, {}).get("offset", 0.0))
     with _lock:
         _models[key] = (time.time(), len(rows), m)
