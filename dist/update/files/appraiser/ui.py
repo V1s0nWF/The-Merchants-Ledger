@@ -534,11 +534,13 @@ class Popup:
         if ornate(self.settings):
             shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 4 * k), smooth=True, fill=BG, outline=acc,
                                      tags=("frame",))
+            # drawn on top but "disabled": Tk would otherwise count the inner border as under the mouse anywhere
+            # inside it, and no click (close, ticks, chips, listings) would reach what's beneath (0.5.0's bug)
             c.create_polygon(rounded(4 * k, 4 * k, W - 4 * k, H - 4 * k, 2 * k), smooth=True, fill="",
-                             outline=blend(BG, acc, 0.3), tags=("frame",))
+                             outline=blend(BG, acc, 0.3), tags=("frame",), state="disabled")
             for x, y in ((5 * k, 5 * k), (W - 5 * k, 5 * k), (5 * k, H - 5 * k), (W - 5 * k, H - 5 * k)):
-                c.create_polygon(diamond(x, y, 4.5 * k), fill=BG, outline=acc, tags=("frame",))
-                c.create_polygon(diamond(x, y, 1.8 * k), fill=acc2, outline="", tags=("frame",))
+                c.create_polygon(diamond(x, y, 4.5 * k), fill=BG, outline=acc, tags=("frame",), state="disabled")
+                c.create_polygon(diamond(x, y, 1.8 * k), fill=acc2, outline="", tags=("frame",), state="disabled")
         else:
             shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
                                      tags=("frame",))
@@ -688,7 +690,8 @@ class Popup:
                           fill=FG if on else (DIM if weak else FG2), width=W - pad - tx - room, tags=(tag,))
         right = W - pad - 12 * k
         if self.editing:                               # min and max boxes, filled with what was searched
-            lo, hi = used if used else value_band(m["stat"][1], float(self.settings.get("roll_percent", 80)) / 100)
+            lo, hi = used if used else value_band(m["stat"][1], float(self.settings.get("roll_percent", 80)) / 100,
+                                                  m.get("kind") == "property")
             shown = self.typed.get(i) or tuple("" if v is None else "%g" % v for v in (lo, hi))
             boxes = []
             for value in (shown[1], shown[0]):

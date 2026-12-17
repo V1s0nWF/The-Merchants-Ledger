@@ -1,12 +1,18 @@
 """PoE2 Appraiser: copy an item in Path of Exile 2 (Ctrl+C) and see what it's worth on the market."""
 
 APP_NAME = "PoE2 Appraiser"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 NOTICE = "This product isn't affiliated with or endorsed by Grinding Gear Games in any way."
 
 # Every version, newest first: (version, date, what changed). The settings window shows it as the update log; the
 # first entry's notes are what an update announces (WHATS_NEW).
 CHANGELOG = [
+    ("0.5.1", "Dec 17 2026", [
+        "Fixed: with the Ornate frame, clicks in the pop-up didn't work (the close mark, ticks, chips, listings).",
+        "Fairer weapon and armour prices: their DPS or defences are compared with items at least about as good as "
+        "yours (not up to 20% worse), a fractured or crafted mod matches the same stat on any item, and middling "
+        "mods like a weapon's Strength no longer narrow the search.",
+        "A lone bargain listing far under the rest no longer sets the price; the pop-up says when one was skipped."]),
     ("0.5.0", "Dec 17 2026", [
         "A new look: five colour themes that each fit together (Vaal Gold, Kalguur Ember, Azmeri Verdant, Wraeclast "
         "Night, Ezomyte Ash), and an Ornate frame in the spirit of PoE2's own screens: gold-trim borders with gem "

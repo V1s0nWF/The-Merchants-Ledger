@@ -350,10 +350,23 @@ def build_query(item, base, filters=(), count=None):
         def flt(rows):
             return [{"id": sid, **({"value": limits(lo, hi)} if limits(lo, hi) else {})} for sid, lo, hi, _ in rows]
         must = [f for f in mods if f[3] or not count]
-        maybe = [f for f in mods if not (f[3] or not count)]
-        q["stats"] = ([{"type": "and", "filters": flt(must)}] if must else []) + (
-            [{"type": "count", "value": {"min": count}, "filters": flt(maybe)}] if maybe else [])
+        maybe = [(plain(f[0]),) + tuple(f[1:]) for f in mods if not (f[3] or not count)]
+        # a fractured, crafted or desecrated mod is wanted for its stat, not its origin (a fractured +24 Strength
+        # searched as fractured found only crafting bases, 2-18 div): the stat either way
+        either = [f for f in must if plain(f[0]) != f[0]]
+        must = [f for f in must if plain(f[0]) == f[0]]
+        q["stats"] = ([{"type": "and", "filters": flt(must)}] if must else []) + [
+            {"type": "count", "value": {"min": 1}, "filters": flt([(plain(f[0]),) + tuple(f[1:]), f])}
+            for f in either] + ([{"type": "count", "value": {"min": count}, "filters": flt(maybe)}] if maybe else [])
     return {"query": q, "sort": {"price": "asc"}}
+
+
+ORIGINS = ("fractured.", "crafted.", "desecrated.")
+
+
+def plain(sid):
+    """'fractured.stat_123' -> 'explicit.stat_123': the same stat as an ordinary mod."""
+    return "explicit." + sid.split(".", 1)[1] if sid.startswith(ORIGINS) else sid
 
 
 def at_full_quality(item, key):
@@ -372,11 +385,16 @@ def limits(lo, hi):
     return {k: v for k, v in (("min", lo), ("max", hi)) if v is not None}
 
 
-def value_band(value, ratio):
-    """(min, max) around a roll: 80% -> 80-120% of it, so the listings are items like yours, not better ones."""
+def value_band(value, ratio, own=False):
+    """(min, max) around a roll: 80% -> 80-120% of it, so the listings are items like yours, not better ones.
+    own: one of the item's own numbers (DPS, armour...), most of a weapon's or armour's worth: 80% -> 95-125%,
+    items at least about as good, since the cheapest matches always sit at the bottom of the band (a 336 pDPS
+    sword's cheapest 'similar' ones were 268-276 pDPS swords at 3-5 ex)."""
     if value is None:
         return None, None
     near, far = value * ratio, value * (2 - ratio)
+    if own:
+        near, far = value * (1 - (1 - ratio) / 4), value * (1 + (1 - ratio) * 1.25)
     lo, hi = (near, far) if value > 0 else (far, near)
     step = 1 if abs(value) >= 20 else 0.1                # rounded outwards, so your own roll is always inside
     return round(math.floor(lo / step + 1e-9) * step, 1), round(math.ceil(hi / step - 1e-9) * step, 1)
@@ -438,10 +456,15 @@ def listing_rows(listings, rates):
 
 
 def estimate(prices):
-    """What the item can sell for: the cheapest listing found. The search finds items like yours (each mod within a
-    band around your roll), and Instant Buyout prices are real (anyone can pay them now), so nobody pays more for
-    yours than for the cheapest of those. Pricier listings are wishful asking prices."""
-    return min(prices) if prices else None
+    """What the item can sell for: the cheapest listing found, where the market is. The search finds items like
+    yours, and Instant Buyout prices are real, so nobody pays more for yours than for the cheapest of those; pricier
+    listings are wishful asking prices. But a lone bargain isn't the market: with 4+ listings, a cheapest one under
+    half the next is skipped (a sword's comparable listings: one at 7.4 ex, then eight at 22 ex); two or more at the
+    bottom are a real floor (leveling gloves: 2, 2, then 12+)."""
+    p = sorted(prices)
+    if len(p) >= 4 and p[0] < p[1] / 2:
+        p = p[1:]
+    return p[0] if p else None
 
 
 def link(league, body):
@@ -532,8 +555,8 @@ def default_choice(item, mods):
     """Which rows are ticked at first. Uniques: none (the name says enough). Weapons: the one DPS that matters
     (physical if it's most of it, elemental if that is, else the total), not the damage mods inside it. Armour: its
     defences, not the mods inside them. Waystones: rarity, pack size and drop chance, no mods. Mods: the ones that
-    add value (values.py): the slot's key mods at any tier, other mods in the upper half of their tiers (or of unknown
-    tier); not junk, not low tiers, not implicit, rune or enchant mods."""
+    add value (values.py, adds_value): the slot's key mods at any tier, wanted mods in the upper half of their tiers,
+    neutral ones only at the top; not junk, not low tiers, not implicit, rune or enchant mods."""
     if item["rarity"] == "Unique":
         return set()
     props = item["props"]
@@ -560,8 +583,11 @@ def default_choice(item, mods):
 
 
 def adds_value(m):
+    """Worth searching on by default: a key mod at any tier, a wanted one in the upper half of its tiers (or of
+    unknown tier), a neutral one only at tier 1-2 or of unknown tier (most jewel mods): a middling T4 Strength on a
+    sword narrowed the search for nothing."""
     w, g = m.get("weight", 0), values.grade(m.get("tier"))
-    return w >= 3 or (w >= 0 and g in ("top", "good", None))
+    return w >= 3 or (w >= 1 and g in ("top", "good", None)) or (w == 0 and g in ("top", None))
 
 
 def is_key(m):
@@ -570,7 +596,11 @@ def is_key(m):
 
 
 def band_text(ratio):
-    return "%d-%d%%" % (round(ratio * 100), round((2 - ratio) * 100)) if ratio < 1 else "100%"
+    """'mods 80-120%, numbers 95-125% of yours' (the item's own numbers are searched at least about as good)."""
+    if ratio >= 1:
+        return "100%"
+    return "mods %d-%d%%, numbers %d-%d%%" % (round(ratio * 100), round((2 - ratio) * 100),
+                                              round((1 - (1 - ratio) / 4) * 100), round((1 + (1 - ratio) * 1.25) * 100))
 
 
 def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
@@ -586,7 +616,8 @@ def price_item(item, league, rates, chosen=None, ratio=0.8, bounds=None):
     bounds = bounds or {}
 
     def filters(r, rows=None):
-        return {i: bounds[i] if i in bounds else value_band(mods[i]["stat"][1], r) for i in sorted(rows or chosen)}
+        return {i: bounds[i] if i in bounds else value_band(mods[i]["stat"][1], r, mods[i]["kind"] == "property")
+                for i in sorted(rows or chosen)}
 
     keys = {i for i in chosen if is_key(mods[i])}
     others = chosen - keys
