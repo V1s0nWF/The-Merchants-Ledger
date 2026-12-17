@@ -1,6 +1,6 @@
-"""Starts PoE2 Appraiser from the newest verified update, or from the copy it shipped with.
+"""Starts The Merchant's Ledger from the newest verified update, or from the copy it shipped with.
 
-This is the program the packaged app (PoE2 Appraiser.exe) runs. Updates
+This is the program the packaged app (The Merchants Ledger.exe; PoE2 Appraiser.exe before 0.5.2) runs. Updates
 live in ~/.poe2_appraiser/app/<version> and carry a `.ok` marker written only after every file matched the signed
 manifest. If an update crashes while starting, it is marked `.bad` and the bundled copy starts instead.
 """

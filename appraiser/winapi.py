@@ -237,7 +237,7 @@ def ask_running_to_open():
     return bool(hwnd and user.PostMessageW(hwnd, WM_OPEN_PANEL, 0, 0))
 
 
-def message_box(text, title="PoE2 Appraiser"):
+def message_box(text, title="The Merchant's Ledger"):
     """A plain Windows message, for when there's no console window to print to."""
     try:
         ctypes.WinDLL("user32").MessageBoxW(None, text, title, 0x40)

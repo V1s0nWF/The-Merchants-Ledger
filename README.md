@@ -1,23 +1,23 @@
-<h1 align="center">PoE2 Appraiser</h1>
+<p align="center"><img src="docs/banner.png" alt="The Merchant's Ledger (TML): a price checker for Path of Exile 2"></p>
 
 <p align="center">
-  <b>A price checker for Path of Exile 2.</b><br>
   Hover an item, press <b>Ctrl+C</b>, and see what it's worth, and whether to sell it, vendor it or keep it.
 </p>
 
 <p align="center">
-  <a href="https://github.com/V1s0nWF/poe2-appraiser/raw/main/download/PoE2Appraiser-windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-16_MB-c9a35b?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/V1s0nWF/the-merchants-ledger/raw/main/download/TheMerchantsLedger-windows.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-16_MB-c9a35b?style=for-the-badge&logo=windows&logoColor=white"></a>
   <br>
-  <a href="https://github.com/V1s0nWF/poe2-appraiser/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/V1s0nWF/poe2-appraiser?label=latest&color=7d715d"></a>
+  <a href="https://github.com/V1s0nWF/the-merchants-ledger/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/V1s0nWF/the-merchants-ledger?label=latest&color=7d715d"></a>
   &nbsp;Windows 10 and 11 · free · nothing to install · updates itself
+  <br><sub>Formerly PoE2 Appraiser: if you have it, it updates to the new name by itself.</sub>
 </p>
 
 <p align="center"><img src="docs/popup.png" alt="The price pop-up for a pair of boots" width="350"></p>
 
 ## Get started
 
-1. **Download** [PoE2Appraiser-windows.zip](https://github.com/V1s0nWF/poe2-appraiser/raw/main/download/PoE2Appraiser-windows.zip) and unzip it anywhere.
-2. **Run** `PoE2 Appraiser.exe`. It sits in the tray, at the bottom right of the taskbar.
+1. **Download** [TheMerchantsLedger-windows.zip](https://github.com/V1s0nWF/the-merchants-ledger/raw/main/download/TheMerchantsLedger-windows.zip) and unzip it anywhere.
+2. **Run** `The Merchants Ledger.exe`. It sits in the tray, at the bottom right of the taskbar.
 3. **In the game**, hover an item and press **Ctrl+C**. The price pops up next to the mouse.
 
 **Ctrl+Space** in the game opens the settings. If Windows shows "Windows protected your PC" the first time, click
@@ -86,7 +86,7 @@ reuses a search for 15 minutes if you check the same item again.
 
 By itself: it checks every few hours (or use **Check for updates** in the tray menu) and installs signed updates at
 the next start. Every version's changes are in the update log in the settings and on the
-[releases page](https://github.com/V1s0nWF/poe2-appraiser/releases).
+[releases page](https://github.com/V1s0nWF/the-merchants-ledger/releases).
 </details>
 
 <details>

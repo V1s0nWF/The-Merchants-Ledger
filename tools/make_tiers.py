@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "build" / "repoe"
 SOURCE = "https://repoe-fork.github.io/poe2/"
-UA = "PoE2Appraiser-tools (+https://github.com/V1s0nWF/poe2-appraiser)"
+UA = "TheMerchantsLedger-tools (+https://github.com/V1s0nWF/the-merchants-ledger)"
 # the game's mod families: gear (desecrated mods roll on gear too), jewels ("misc"), flasks and charms
 DOMAINS = {"item": "item", "desecrated": "item", "misc": "misc", "flask": "flask"}
 

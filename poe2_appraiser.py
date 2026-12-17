@@ -1,4 +1,4 @@
-"""PoE2 Appraiser: hover an item in Path of Exile 2, press Ctrl+C, and a pop-up says what it's worth.
+"""The Merchant's Ledger: hover an item in Path of Exile 2, press Ctrl+C, and a pop-up says what it's worth.
 
     pyw -3 poe2_appraiser.py              run it (tray icon; Ctrl+Space in the game opens the settings)
     py -3 poe2_appraiser.py --check FILE  price one copied item saved in a text file, and print the answer

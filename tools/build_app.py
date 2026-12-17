@@ -1,4 +1,4 @@
-"""Build the stand-alone app: dist/PoE2 Appraiser/PoE2 Appraiser.exe (+ a zip to share).
+"""Build the stand-alone app: dist/The Merchants Ledger/The Merchants Ledger.exe (+ a zip to share).
 
 Python itself is bundled (PyInstaller, used only here), so players don't need Python. The app's own code is
 shipped as plain files in `app/` next to the exe, not frozen, so signed updates can replace it later.
@@ -19,7 +19,7 @@ from appraiser import APP_NAME, VERSION  # noqa: E402
 
 BUILD = ROOT / "build"
 VENV = BUILD / "venv"
-NAME = APP_NAME
+NAME = APP_NAME.replace("'", "")             # file names without the apostrophe: "The Merchants Ledger.exe"
 # Standard library the app uses today plus common modules future updates may need (updates can't add modules).
 EXTRA = ["email", "html", "http", "json", "urllib", "xml", "tkinter", "ctypes", "concurrent", "encodings", "asyncio",
          "sqlite3", "zipfile", "tarfile", "csv", "decimal", "fractions", "random", "secrets", "hmac", "base64",

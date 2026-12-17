@@ -519,6 +519,16 @@ class Engine(unittest.TestCase):
         x, y = ui.place((3000, 1400), 350, 600, portrait)                         # its bottom: lifted to fit
         self.assertEqual(y, 1433 - 600 - 10)
 
+    def test_the_tml_coin(self):
+        from appraiser.mark import Coin
+        gold = (233, 208, 143)
+        coin = Coin(64, (14, 12, 9), (201, 163, 91), gold, (255, 246, 218))
+        self.assertIsNone(coin.colour(1, 1))                          # outside the coin: transparent
+        self.assertGreater(sum(coin.colour(29, 32)), 450)             # the M's thick diagonal: bright gold
+        self.assertLess(sum(coin.colour(32, 20.5)), 150)              # the field between rule and letters: dark
+        self.assertTrue(coin.png().startswith(b"\x89PNG"))
+        self.assertTrue(Coin(16, "#0e0c09", "#c9a35b", "#e9d08f", "#fff6da").png().startswith(b"\x89PNG"))
+
     def test_themes_and_changelog(self):
         import appraiser
         from appraiser import ui
@@ -593,7 +603,8 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(bodies), 2)
         self.assertIn("stats", bodies[0]["query"])                       # first: DPS and the mods
         self.assertNotIn("stats", bodies[1]["query"])                    # then: just its DPS, a little looser
-        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 86, "max": 131})   # at least ~as good: 92.5-137.5% of 88.5, at 20% quality
+        # at least about as good: 92.5-137.5% of 88.5, at 20% quality
+        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 86, "max": 131})
         self.assertEqual(r["prices"], [1.0])
 
     def test_band_always_holds_the_roll(self):
