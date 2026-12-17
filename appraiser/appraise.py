@@ -105,6 +105,9 @@ def appraise(item, league, scout, settings, chosen=None, use_trade=True, live=Fa
                        query_id=found["query_id"])
             prices = found["prices"]
             out["value"] = trade.estimate(prices)
+            if prices and out["value"] != min(prices):
+                out["lines"].append("One listing at %s ex is far under the rest: a bargain that will sell at once, "
+                                    "so the price is the next" % fmt(min(prices)))
             if len(prices) > 1 and prices[-1] > prices[0] * 1.2:
                 out["lines"].append("Listed from %s to %s%s" % (fmt(prices[0]), fmt(prices[-1]),
                                                                " ex" if len(found["rows"]) == found["total"] else

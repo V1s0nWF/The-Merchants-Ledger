@@ -352,6 +352,27 @@ class Engine(unittest.TestCase):
         self.assertEqual(trade.default_choice({"rarity": "Rare", "props": {}}, mods), {1, 3})
         self.assertEqual(trade.default_choice({"rarity": "Unique", "props": {}}, mods), set())
 
+    def test_a_lone_bargain_isnt_the_market(self):
+        self.assertEqual(trade.estimate([7.4] + [22.2] * 8 + [29.5]), 22.2)   # the real sword's listings
+        self.assertEqual(trade.estimate([3, 3, 4, 5, 5]), 3)                   # a steady floor stays the floor
+        self.assertEqual(trade.estimate([2, 40]), 2)                           # too few to call one a bargain
+        self.assertIsNone(trade.estimate([]))
+
+    def test_the_sword_case(self):
+        """A real sword (2026-12-17): its fractured T4 Strength was ticked and searched as fractured, which found only
+        four crafting bases at 2-18 div. A neutral middling mod stays unticked; a required fractured or crafted mod
+        matches its stat however it got there."""
+        neutral_t4 = {"stat": ("fractured.stat_4080418644", 24), "kind": "fractured", "weight": 0, "tier": (4, 8)}
+        self.assertFalse(trade.adds_value(neutral_t4))
+        self.assertTrue(trade.adds_value(dict(neutral_t4, tier=(1, 8))))
+        item = items.parse_item(RARE)
+        q = trade.build_query(item, item["base"], [("explicit.life", 50, 60), ("fractured.stat_9", 20, 30)])["query"]
+        self.assertEqual(q["stats"][0], {"type": "and", "filters": [{"id": "explicit.life", "value": {"min": 50,
+                                                                                                   "max": 60}}]})
+        self.assertEqual(q["stats"][1], {"type": "count", "value": {"min": 1}, "filters": [
+            {"id": "explicit.stat_9", "value": {"min": 20, "max": 30}},
+            {"id": "fractured.stat_9", "value": {"min": 20, "max": 30}}]})
+
     def test_one_search_for_most_rares_and_cache(self):
         item = items.parse_item(RARE)
         trade.CATALOG.bases = ["Leatherbound Boots"]
@@ -572,7 +593,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(bodies), 2)
         self.assertIn("stats", bodies[0]["query"])                       # first: DPS and the mods
         self.assertNotIn("stats", bodies[1]["query"])                    # then: just its DPS, a little looser
-        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 65, "max": 125})
+        self.assertEqual(bodies[1]["query"]["filters"]["equipment_filters"]["filters"]["pdps"], {"min": 86, "max": 131})   # at least ~as good: 92.5-137.5% of 88.5, at 20% quality
         self.assertEqual(r["prices"], [1.0])
 
     def test_band_always_holds_the_roll(self):

@@ -48,7 +48,7 @@ def parse_item(text):
     """Read an item copied in the game. Returns a dict, or None when the text isn't an item."""
     if not isinstance(text, str):
         return None
-    lines = [l.strip() for l in text[:20000].replace("\r", "").split("\n")]
+    lines = [l.strip() for l in text[:20000].lstrip("﻿").replace("\r", "").split("\n")]   # a file's BOM: skip
     while lines and not lines[0]:
         lines.pop(0)
     if not lines or not lines[0].startswith("Item Class: "):

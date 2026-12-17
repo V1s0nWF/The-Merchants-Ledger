@@ -690,7 +690,8 @@ class Popup:
                           fill=FG if on else (DIM if weak else FG2), width=W - pad - tx - room, tags=(tag,))
         right = W - pad - 12 * k
         if self.editing:                               # min and max boxes, filled with what was searched
-            lo, hi = used if used else value_band(m["stat"][1], float(self.settings.get("roll_percent", 80)) / 100)
+            lo, hi = used if used else value_band(m["stat"][1], float(self.settings.get("roll_percent", 80)) / 100,
+                                                  m.get("kind") == "property")
             shown = self.typed.get(i) or tuple("" if v is None else "%g" % v for v in (lo, hi))
             boxes = []
             for value in (shown[1], shown[0]):
