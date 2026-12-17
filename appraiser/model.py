@@ -245,6 +245,7 @@ def warm(league):
         db.close()
     for cls in classes:
         model_for(league, cls, max_age=0)
+        time.sleep(0.5)       # a breather between classes: the game shouldn't feel a burst of work
     with _lock:               # the cached ones: a price check may have stored its own meanwhile
         models = [v[2] for k, v in _models.items() if k[0] == league]
     calibrate(league, models)
