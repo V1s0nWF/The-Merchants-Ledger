@@ -259,6 +259,29 @@ class Engine(unittest.TestCase):
         poor = dict(good, mods=[["stat_ms", 10, "explicit", "", ""], ["stat_life", 20, "explicit", "", ""]])
         self.assertGreater(m.predict_log(good)[0] - m.predict_log(poor)[0], 2)   # far more than e^2 = 7x apart
 
+    def test_model_calibrates_to_the_players_own_checks(self):
+        """A seed's even sample prices things higher than the player's own checks show: the shift learns the gap."""
+        import math
+        import random
+        from appraiser import model
+        rnd = random.Random(3)
+
+        def row(ms, weight, cheaper=1.0):
+            return {"mods": [["stat_ms", ms, "explicit", "", ""]], "props": {}, "ilvl": 80, "corrupted": 0,
+                    "fractured": 0, "base": "Boots", "weight": weight, "indexed": "2026-12-16T00:00:00Z",
+                    "div": math.exp(-5 + 0.1 * ms + rnd.gauss(0, 0.1)) / cheaper}
+        m = model.Model([row(rnd.choice([10, 20, 30]), 50.0) for _ in range(120)])        # a seed
+        m.natural = [row(rnd.choice([10, 20, 30]), 1.0, cheaper=4.0) for _ in range(40)]  # own checks: 4x cheaper
+        m.validate()
+        model.calibrate([m])
+        test = row(20, 1.0)
+        shift = math.exp(-m.offset)
+        self.assertGreater(shift, 3.0)                          # the 4x gap, measured on listings it never saw
+        self.assertLess(shift, 5.0)
+        est = model.estimate(m, test, 1.0)[0]
+        self.assertLess(est, math.exp(-5 + 2.0) / 2)            # well under the seed's level
+        model._calib.update(offset=0.0, error=None, n=0)
+
     def test_limiter_paces_instead_of_locking_out(self):
         """Twenty minutes of asking for a search every second: waits a countdown can show, never past the site's
         limits, published or not."""

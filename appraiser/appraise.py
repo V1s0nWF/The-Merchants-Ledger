@@ -62,7 +62,7 @@ def model_guess(item, league, rates):
         row = model.item_row(item, lambda mod: trade.CATALOG.stat_for(mod, item["cls"]),
                              lambda key: trade.at_full_quality(item, key))
         ex = model.estimate(m, row, rates["divine"])[0]
-        return ex, m.n, (m.error or {}).get(m.mode)
+        return ex, m.n, model.shown_error(m)
     except (sqlite3.Error, OSError, ValueError, ZeroDivisionError, OverflowError) as e:
         store.log_error(f"price model: {e}")
         return None

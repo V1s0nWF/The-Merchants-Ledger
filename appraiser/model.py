@@ -89,6 +89,8 @@ class Model:
         self.dist_w = [abs(b) for b in self.beta[1:width]] or [1.0]   # neighbours: by the mods and numbers only
         self.n = n
         self.error, self.mode = None, "blend"
+        self.offset = 0.0                             # set by calibration (the player's own checks)
+        self.natural = []                             # the player's own listings kept out to calibrate with
 
     def vector(self, row, stats=None):
         s = stats if stats is not None else stats_of(row)
@@ -216,23 +218,68 @@ def model_for(league, cls):
     divs = [r["div"] for r in rows]
     if len(rows) < MIN_ROWS or pct(divs, 0.9) < 10 * pct(divs, 0.1):
         return None           # too few, or all at one price level: it would call every item cheap (or dear)
-    m = Model(rows)
+    sampled = [r for r in rows if (r.get("weight") or 1.0) != 1.0]
+    if len(sampled) >= MIN_ROWS:      # a seed: learn from it, keep the player's own listings apart to correct it
+        m = Model(sampled)
+        m.natural = [r for r in rows if (r.get("weight") or 1.0) == 1.0]
+    else:                             # only the player's own listings: nothing to correct
+        m = Model(rows)
     m.validate()
+    calibrate_one(m, _calib["offset"])
     with _lock:
         _models[key] = (time.time(), len(rows), m)
     return m
 
 
 def warm(league):
-    """Train every class's model now (about a second each), so a price check doesn't wait for it. Run off the
-    window's thread: at start and each hour."""
+    """Train every class's model now (about a second each), so a price check doesn't wait for it, then calibrate
+    them all against the player's own checks. Run off the window's thread: at start and each hour."""
     db = market.connect()
     try:
         classes = [c for (c,) in db.execute("SELECT DISTINCT cls FROM listing WHERE league=?", (league,))]
     finally:
         db.close()
-    for cls in classes:
-        model_for(league, cls)
+    calibrate([m for m in (model_for(league, cls) for cls in classes) if m])
+
+
+# ------------------------------------------------------------------ calibration to what the app actually shows
+# A seed samples prices evenly; the player's own checks are a natural sample of what the app shows, the cheapest
+# listing like an item. Measured on 2026-12-17 (90 such listings): the seed-only model was x4 too high on them, since
+# most items sit at the 1 ex floor and the trade site can't count past 10,000; shifting each class's estimates by
+# the typical gap cut the error from x4.6 to x2.5 (leave-one-out). Each class's shift is its own, pulled toward
+# all classes' while it has few of the player's listings.
+CALIB_PULL = 10           # the all-class shift counts as this many listings against a class's own
+_calib = {"offset": 0.0, "error": None, "n": 0}
+
+
+def residuals(m):
+    """log(asked) - log(estimated) for the player's own listings kept out of a seed-trained model (weight exactly 1:
+    a seed's rows never are), so the shift and the error it leaves are measured on listings the model never saw."""
+    return [math.log(r["div"]) - m.predict_log(r)[0] for r in m.natural]
+
+
+def calibrate_one(m, everyone):
+    """Set a model's shift from its own natural listings and the all-class shift; returns its residuals."""
+    ds = sorted(residuals(m))
+    own = ds[len(ds) // 2] if ds else everyone
+    m.offset = (len(ds) * own + CALIB_PULL * everyone) / (len(ds) + CALIB_PULL)
+    return ds
+
+
+def calibrate(models):
+    """The all-class shift from every model's natural listings, then each model's own; the typical error left over
+    (shown as '±×' once 20 or more listings tell it)."""
+    every = sorted(d for m in models for d in residuals(m))
+    everyone = every[len(every) // 2] if every else 0.0
+    left = sorted(abs(d - m.offset) for m in models for d in calibrate_one(m, everyone))
+    _calib.update(offset=everyone, n=len(left),
+                  error=math.exp(left[len(left) // 2]) if len(left) >= 20 else None)
+
+
+def shown_error(m):
+    """The typical error to show with an estimate: measured on the player's own checks when there are enough,
+    else the model's cross-validation."""
+    return _calib["error"] or (m.error or {}).get(m.mode)
 
 
 # ------------------------------------------------------------------ the player's item, in the database's terms
@@ -251,7 +298,7 @@ def item_row(item, stat_for, quality_factor):
 
 def estimate(model, row, divine):
     """(price in Exalted Orbs, low, high) from a trained model; low/high = the model's typical error either way."""
-    log_div = model.predict_log(row)[0]
+    log_div = model.predict_log(row)[0] + model.offset
     ex = math.exp(log_div) * divine
-    f = (model.error or {}).get(model.mode, 2.0)
+    f = shown_error(model) or 2.0
     return ex, ex / f, ex * f
