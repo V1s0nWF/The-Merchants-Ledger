@@ -127,6 +127,14 @@ def ornate(settings):
     return settings.get("frame", "Ornate") == "Ornate"
 
 
+def place(cursor, W, H, area):
+    """Where a W x H pop-up goes: right of the cursor (the game's own tooltip is on it), or left when there's no room,
+    a little above it, and always inside the monitor's work area (left, top, right, bottom)."""
+    (cx, cy), (left, top, right, bottom) = cursor, area
+    x = cx + 28 if cx + 28 + W < right else max(left, cx - W - 28)
+    return x, max(top, min(cy - 60, bottom - H - 10))
+
+
 def diamond(cx, cy, r):
     return [cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy]
 
@@ -176,6 +184,7 @@ class Popup:
         self.spin = None
         self.animating = self.ticking = self.compact = self.show_all = False
         self.k = 1.0                                   # the size setting, as last drawn (the frame redraws with it)
+        self.area = (0, 0, root.winfo_screenwidth(), root.winfo_screenheight())   # the monitor it shows on
 
     # ------------------------------------------------------------------ what it shows
     def show_checking(self, item, text="Checking prices...", failed=False):
@@ -299,6 +308,10 @@ class Popup:
         """Draw the whole pop-up. If it would be taller than the screen, draw it again more compactly: mods on one
         line each, then fewer listings (they're all on the trade site anyway)."""
         self.compact = compact
+        if not self.mapped:                            # about to show: on the monitor the cursor is on
+            cx, cy = self.win.cursor() or (100, 100)
+            self.area = (self.win.work_area(cx, cy) if hasattr(self.win, "work_area") else None) or (
+                0, 0, self.top.winfo_screenwidth(), self.top.winfo_screenheight())
         c = self.c
         c.delete("all")
         self.spin = None
@@ -502,7 +515,7 @@ class Popup:
                 bottom = max(bottom, c.bbox(t)[3])
             y = bottom
         H = int(y + pad)
-        if H > self.top.winfo_screenheight() - 60:
+        if H > self.area[3] - self.area[1] - 40:
             if not compact:
                 return self.draw(item, r, status, spinning, cap, compact=True)
             if rows:
@@ -748,21 +761,17 @@ class Popup:
             self.size = (W, H)
             self.top.geometry("%dx%d" % (W, H))
             return
-        sh = self.top.winfo_screenheight()
         x, y = self.pos
-        y1 = max(0, min(y, sh - H - 40))
+        y1 = max(self.area[1], min(y, self.area[3] - H - 10))    # stays inside its monitor as it grows
         self.glide = (time.perf_counter(), self.size[1], H, y, y1, W, GLIDE)
         self.animate()
 
     def appear(self, keep_open=False):
         stay = 30 if keep_open else float(self.settings.get("popup_seconds", 3))
         self.hide_at = time.monotonic() + stay
-        if not self.mapped:                        # first showing: beside the cursor (the game's tooltip is on it)
-            W, H = self.size
-            sw, sh = self.top.winfo_screenwidth(), self.top.winfo_screenheight()
-            cx, cy = self.win.cursor() or (100, 100)
-            x = cx + 28 if cx + 28 + W < sw else cx - W - 28
-            y = max(0, min(cy - 60, sh - H - 40))
+        if not self.mapped:                        # first showing: beside the cursor (the game's tooltip is on it),
+            W, H = self.size                       # inside the monitor the cursor is on (draw() found it)
+            x, y = place(self.win.cursor() or (100, 100), W, H, self.area)
             self.top.update_idletasks()
             self.win.catch_clicks(self.top.winfo_id())   # clicks land, focus stays with the game
             self.win.set_layered(self.top.winfo_id(), 0, KEY)

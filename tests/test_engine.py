@@ -441,6 +441,17 @@ class Engine(unittest.TestCase):
         self.assertLess(out["value"], 64 * 2)
         self.assertIn("Estimated from 60 boots listings", " ".join(out["lines"]))
 
+    def test_popup_stays_on_the_cursors_monitor(self):
+        from appraiser import ui
+        main, portrait = (0, 0, 2560, 1440), (2560, -487, 3640, 1433)   # a real two-monitor desk
+        self.assertEqual(ui.place((500, 400), 350, 600, main), (528, 340))         # right of the cursor
+        self.assertEqual(ui.place((2400, 400), 350, 600, main), (2022, 340))       # no room: left of it
+        self.assertEqual(ui.place((3000, -300), 350, 600, portrait), (3028, -360))  # above the main screen's top
+        x, y = ui.place((3500, -450), 350, 600, portrait)                         # top corner of the portrait one
+        self.assertTrue(2560 <= x and x + 350 <= 3640 and -487 <= y)
+        x, y = ui.place((3000, 1400), 350, 600, portrait)                         # its bottom: lifted to fit
+        self.assertEqual(y, 1433 - 600 - 10)
+
     def test_themes_and_changelog(self):
         import appraiser
         from appraiser import ui
