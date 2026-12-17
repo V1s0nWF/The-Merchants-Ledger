@@ -441,6 +441,52 @@ class Engine(unittest.TestCase):
         self.assertLess(out["value"], 64 * 2)
         self.assertIn("Estimated from 60 boots listings", " ".join(out["lines"]))
 
+    def test_every_click_reaches_its_target(self):
+        """No decoration (the Ornate frame's border, studs, plates) may sit over a clickable thing and take its click:
+        0.5.0's inner border did, and the close mark, ticks and chips stopped working. Drawn, never shown."""
+        import tkinter as tk
+        from appraiser import ui
+
+        class Win:
+            def cursor(self):
+                return (-3000, 300)
+
+            def work_area(self, x, y):
+                return (-4000, 0, -3000, 1440)
+        trade.CATALOG.stats.update({"# to maximum life": {"explicit": "explicit.life"},
+                                    "#% increased movement speed": {"explicit": "explicit.ms"}})
+        item = items.parse_item(RARE)
+        mods = trade.mod_list(item)
+        r = {"item": item, "league": "L", "money": "8 ex", "verdict": ("market", "Sell it: x"), "lines": [],
+             "error": None, "mods": mods, "chosen": {0}, "rows": [{"ex": 8.0, "price": "8 exalted", "seller": "a",
+                                                                   "when": "1h"}],
+             "total": 1, "link": "x", "source": "trade"}
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("no display")
+        root.withdraw()
+        try:
+            for frame in ("Ornate", "Clean"):
+                p = ui.Popup(root, Win(), {"frame": frame})
+                p.r, p.on_search = r, lambda *a: None
+                p.draw(item, r)
+                c = p.c
+                targets = [t for i in c.find_all() for t in c.gettags(i)
+                           if t == "close" or t == "go" or t == "edit" or t.startswith(("chip", "mod", "listing"))]
+                self.assertIn("close", targets)
+                for tag in set(targets):
+                    x0, y0, x1, y1 = c.bbox(tag)
+                    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                    under = c.find_overlapping(cx - 1, cy - 1, cx + 1, cy + 1)        # in drawing order
+                    mine = max(n for n, i in enumerate(under) if tag in c.gettags(i))
+                    above = [i for i in under[mine + 1:] if c.itemcget(i, "state") != "disabled"]
+                    self.assertEqual(above, [], "%s frame: %s is covered by %s" % (
+                        frame, tag, [c.gettags(i) for i in above]))
+                p.top.destroy()
+        finally:
+            root.destroy()
+
     def test_popup_stays_on_the_cursors_monitor(self):
         from appraiser import ui
         main, portrait = (0, 0, 2560, 1440), (2560, -487, 3640, 1433)   # a real two-monitor desk

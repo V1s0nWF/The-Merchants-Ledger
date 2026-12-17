@@ -534,11 +534,13 @@ class Popup:
         if ornate(self.settings):
             shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 4 * k), smooth=True, fill=BG, outline=acc,
                                      tags=("frame",))
+            # drawn on top but "disabled": Tk would otherwise count the inner border as under the mouse anywhere
+            # inside it, and no click (close, ticks, chips, listings) would reach what's beneath (0.5.0's bug)
             c.create_polygon(rounded(4 * k, 4 * k, W - 4 * k, H - 4 * k, 2 * k), smooth=True, fill="",
-                             outline=blend(BG, acc, 0.3), tags=("frame",))
+                             outline=blend(BG, acc, 0.3), tags=("frame",), state="disabled")
             for x, y in ((5 * k, 5 * k), (W - 5 * k, 5 * k), (5 * k, H - 5 * k), (W - 5 * k, H - 5 * k)):
-                c.create_polygon(diamond(x, y, 4.5 * k), fill=BG, outline=acc, tags=("frame",))
-                c.create_polygon(diamond(x, y, 1.8 * k), fill=acc2, outline="", tags=("frame",))
+                c.create_polygon(diamond(x, y, 4.5 * k), fill=BG, outline=acc, tags=("frame",), state="disabled")
+                c.create_polygon(diamond(x, y, 1.8 * k), fill=acc2, outline="", tags=("frame",), state="disabled")
         else:
             shape = c.create_polygon(rounded(0.5, 0.5, W - 1.5, H - 1.5, 12 * k), smooth=True, fill=BG, outline=acc,
                                      tags=("frame",))
