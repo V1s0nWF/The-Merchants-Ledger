@@ -91,6 +91,7 @@ class Model:
         self.error, self.mode = None, "blend"
         self.offset = 0.0                             # set by calibration (the player's own checks)
         self.natural = []                             # the player's own listings kept out to calibrate with
+        self.seeded, self.league = False, None        # learnt from a seed (so it needs a shift), for which league
 
     def vector(self, row, stats=None):
         s = stats if stats is not None else stats_of(row)
@@ -207,13 +208,14 @@ def solve(a, b):
     return out
 
 
-def model_for(league, cls):
-    """The trained model for a class (retrained when the database has grown by a tenth, or after an hour)."""
+def model_for(league, cls, max_age=7200):
+    """The trained model for a class: retrained when the database has grown by a tenth or the model is older than
+    max_age (warm() retrains every hour in the background, so a price check normally finds a fresh one)."""
     key = (league, market.class_key(cls))
     rows = [r for r in market.rows(league, cls) if r["div"]]
     with _lock:
         have = _models.get(key)
-        if have and len(rows) < have[1] * 1.1 and time.time() - have[0] < 3600:
+        if have and len(rows) < have[1] * 1.1 and time.time() - have[0] < max_age:
             return have[2]
     divs = [r["div"] for r in rows]
     if len(rows) < MIN_ROWS or pct(divs, 0.9) < 10 * pct(divs, 0.1):
@@ -221,11 +223,12 @@ def model_for(league, cls):
     sampled = [r for r in rows if (r.get("weight") or 1.0) != 1.0]
     if len(sampled) >= MIN_ROWS:      # a seed: learn from it, keep the player's own listings apart to correct it
         m = Model(sampled)
-        m.natural = [r for r in rows if (r.get("weight") or 1.0) == 1.0]
-    else:                             # only the player's own listings: nothing to correct
+        m.seeded, m.natural = True, [r for r in rows if (r.get("weight") or 1.0) == 1.0]
+    else:                             # only the player's own listings: a natural sample, nothing to correct
         m = Model(rows)
+    m.league = league
     m.validate()
-    calibrate_one(m, _calib["offset"])
+    calibrate_one(m, _calib.get(league, {}).get("offset", 0.0))
     with _lock:
         _models[key] = (time.time(), len(rows), m)
     return m
@@ -233,23 +236,30 @@ def model_for(league, cls):
 
 def warm(league):
     """Train every class's model now (about a second each), so a price check doesn't wait for it, then calibrate
-    them all against the player's own checks. Run off the window's thread: at start and each hour."""
+    the ones in use against the player's own checks. Run off the window's thread: at start, hourly and on a league
+    change."""
     db = market.connect()
     try:
         classes = [c for (c,) in db.execute("SELECT DISTINCT cls FROM listing WHERE league=?", (league,))]
     finally:
         db.close()
-    calibrate([m for m in (model_for(league, cls) for cls in classes) if m])
+    for cls in classes:
+        model_for(league, cls, max_age=0)
+    with _lock:               # the cached ones: a price check may have stored its own meanwhile
+        models = [v[2] for k, v in _models.items() if k[0] == league]
+    calibrate(league, models)
 
 
 # ------------------------------------------------------------------ calibration to what the app actually shows
 # A seed samples prices evenly; the player's own checks are a natural sample of what the app shows, the cheapest
 # listing like an item. Measured on 2026-12-17 (90 such listings): the seed-only model was x4 too high on them, since
 # most items sit at the 1 ex floor and the trade site can't count past 10,000; shifting each class's estimates by
-# the typical gap cut the error from x4.6 to x2.5 (leave-one-out). Each class's shift is its own, pulled toward
-# all classes' while it has few of the player's listings.
+# the typical gap cut the error from x4.6 to x2.5 (each listing judged by a shift fitted without it, which is
+# also how the '±×' shown is measured). Each class's shift is its own, pulled toward
+# all classes' while it has few of the player's listings. Models learnt from the player's own listings alone need no
+# shift.
 CALIB_PULL = 10           # the all-class shift counts as this many listings against a class's own
-_calib = {"offset": 0.0, "error": None, "n": 0}
+_calib = {}               # league -> {"offset": all-class shift, "error": typical error left, "n": listings}
 
 
 def residuals(m):
@@ -258,28 +268,41 @@ def residuals(m):
     return [math.log(r["div"]) - m.predict_log(r)[0] for r in m.natural]
 
 
-def calibrate_one(m, everyone):
-    """Set a model's shift from its own natural listings and the all-class shift; returns its residuals."""
-    ds = sorted(residuals(m))
+def shift(ds, everyone):
+    """A class's shift: the median of its gaps, pulled toward the all-class one while it has few."""
     own = ds[len(ds) // 2] if ds else everyone
-    m.offset = (len(ds) * own + CALIB_PULL * everyone) / (len(ds) + CALIB_PULL)
+    return (len(ds) * own + CALIB_PULL * everyone) / (len(ds) + CALIB_PULL)
+
+
+def calibrate_one(m, everyone):
+    """Set a seed-trained model's shift; returns its gaps (none for a model that needs no shift)."""
+    if not m.seeded:
+        m.offset = 0.0
+        return []
+    ds = sorted(residuals(m))
+    m.offset = shift(ds, everyone)
     return ds
 
 
-def calibrate(models):
-    """The all-class shift from every model's natural listings, then each model's own; the typical error left over
-    (shown as '±×' once 20 or more listings tell it)."""
-    every = sorted(d for m in models for d in residuals(m))
+def calibrate(league, models):
+    """The all-class shift from every seed-trained model's natural listings, then each model's own, and the typical
+    error left over, each listing judged by a shift fitted without it (shown as '±×' once 20 or more tell it)."""
+    every = sorted(d for m in models if m.seeded for d in residuals(m))
     everyone = every[len(every) // 2] if every else 0.0
-    left = sorted(abs(d - m.offset) for m in models for d in calibrate_one(m, everyone))
-    _calib.update(offset=everyone, n=len(left),
-                  error=math.exp(left[len(left) // 2]) if len(left) >= 20 else None)
+    left = []
+    for m in models:
+        ds = calibrate_one(m, everyone)
+        left += [abs(d - shift(ds[:i] + ds[i + 1:], everyone)) for i, d in enumerate(ds)]
+    left.sort()
+    _calib[league] = {"offset": everyone, "n": len(left),
+                      "error": math.exp(left[len(left) // 2]) if len(left) >= 20 else None}
 
 
 def shown_error(m):
-    """The typical error to show with an estimate: measured on the player's own checks when there are enough,
-    else the model's cross-validation."""
-    return _calib["error"] or (m.error or {}).get(m.mode)
+    """The typical error to show with an estimate: for a seed-trained model, measured on the player's own checks
+    when there are enough; else the model's cross-validation."""
+    measured = _calib.get(m.league, {}).get("error") if m.seeded else None
+    return measured or (m.error or {}).get(m.mode)
 
 
 # ------------------------------------------------------------------ the player's item, in the database's terms

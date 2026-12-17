@@ -54,10 +54,7 @@ class App:
         trained here too, so a price check never waits for one."""
         self.load_data()
         while True:
-            try:
-                model.warm(self.league)
-            except Exception as e:                        # a damaged database mustn't stop the price refresh
-                store.log_error("training the price models failed", e)
+            self.warm_models()
             if self._stop.wait(3600):
                 return
             self.scout.refresh(self.league)
@@ -66,6 +63,13 @@ class App:
         self.league = league
         self.set_setting("league", league)
         threading.Thread(target=self.scout.refresh, args=(league,), daemon=True).start()   # its own hourly cache
+        threading.Thread(target=self.warm_models, daemon=True).start()          # that league's price models
+
+    def warm_models(self):
+        try:
+            model.warm(self.league)
+        except Exception as e:                        # a damaged database mustn't stop the app
+            store.log_error("training the price models failed", e)
 
     def set_setting(self, key, value):
         self.settings[key] = value

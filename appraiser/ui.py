@@ -417,7 +417,7 @@ class Popup:
             i for i in shown if i not in r["chosen"] and (not r["mods"][i]["stat"] or r["mods"][i].get("weight", 0) < 0
                                                           or values.grade(r["mods"][i].get("tier")) == "low")]
         folded = folded if len(folded) >= 2 else []
-        if shown:
+        if shown or (chips and self.on_search):         # a plain base: only its numbers, still editable
             if self.editing:                           # keep what was typed across a redraw
                 self.typed.update({i: (lo.get(), hi.get()) for i, (lo, hi) in self.entries.items()})
             for child in [e for pair in self.entries.values() for e in pair]:
@@ -432,6 +432,10 @@ class Popup:
                 c.tag_bind("edit", "<Button-1>", lambda e: self.start_edit())
             top = y
             y += 4 * k
+            if not shown:
+                t = c.create_text(pad + 14 * k, y + 3 * k, anchor="nw", font=F["row"], fill=DIM,
+                                  text="No mods: tick its numbers above, or edit their values")
+                y = c.bbox(t)[3] + 4 * k
             for i in shown:
                 if i not in folded:
                     y = self.mod_row(i, r["mods"][i], i in r["chosen"], y, F, W, pad, k, acc, acc2,
@@ -883,6 +887,7 @@ class Settings:
         s = self.app.settings
         acc, acc2 = accent(s)
         self.app.win.window_colors(self.top.winfo_id(), BG, acc)
+        self.top.configure(bg=BG)                      # the window itself follows the theme too
         head = tk.Frame(self.top, bg=BG, padx=22, pady=16)
         head.pack(fill="x")
         fancy = ornate(s)
@@ -1019,7 +1024,7 @@ class Settings:
             tk.Label(box, text=hint, bg=PANEL, fg=DIM, font=(TEXT, 8)).pack(anchor="w")
         row = tk.Frame(box, bg=PANEL, pady=5)
         row.pack(anchor="w")
-        chips = []
+        chips, chosen = [], [current]
 
         def paint(selected):
             for value, chip in chips:
@@ -1039,9 +1044,10 @@ class Settings:
             chip.pack(side="left", padx=(0, 6))
             chips.append((value, chip))
             chip.bind("<Enter>", lambda e, ch=chip: ch.configure(highlightbackground=acc))
-            chip.bind("<Leave>", lambda e, ch=chip: ch.configure(highlightbackground=LINE))
+            chip.bind("<Leave>", lambda e: paint(chosen[0]))   # back to its own outline (a theme chip's is its own)
 
             def pick(e, v=value):
+                chosen[0] = v
                 apply(v)
                 if not colours:
                     paint(v)                           # only this row changes: repaint it in place

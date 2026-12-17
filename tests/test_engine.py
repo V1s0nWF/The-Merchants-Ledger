@@ -272,15 +272,21 @@ class Engine(unittest.TestCase):
                     "div": math.exp(-5 + 0.1 * ms + rnd.gauss(0, 0.1)) / cheaper}
         m = model.Model([row(rnd.choice([10, 20, 30]), 50.0) for _ in range(120)])        # a seed
         m.natural = [row(rnd.choice([10, 20, 30]), 1.0, cheaper=4.0) for _ in range(40)]  # own checks: 4x cheaper
+        m.seeded, m.league = True, "L"
+        own = model.Model([row(rnd.choice([10, 20, 30]), 1.0) for _ in range(60)])        # no seed: own checks only
+        own.league = "L"
         m.validate()
-        model.calibrate([m])
+        own.validate()
+        model.calibrate("L", [m, own])
         test = row(20, 1.0)
         shift = math.exp(-m.offset)
         self.assertGreater(shift, 3.0)                          # the 4x gap, measured on listings it never saw
         self.assertLess(shift, 5.0)
         est = model.estimate(m, test, 1.0)[0]
         self.assertLess(est, math.exp(-5 + 2.0) / 2)            # well under the seed's level
-        model._calib.update(offset=0.0, error=None, n=0)
+        self.assertEqual(own.offset, 0.0)                       # a natural sample needs no shift...
+        self.assertEqual(model.shown_error(own), own.error[own.mode])   # ...and shows its own error
+        model._calib.clear()
 
     def test_limiter_paces_instead_of_locking_out(self):
         """Twenty minutes of asking for a search every second: waits a countdown can show, never past the site's
