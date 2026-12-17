@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from . import VERSION, store
 
 # who is asking, for the sites' admins: name, version and where to find the project (poe2scout asks for it)
-UA = f"PoE2Appraiser/{VERSION} (+https://github.com/V1s0nWF/poe2-appraiser)"
+UA = f"TheMerchantsLedger/{VERSION} (+https://github.com/V1s0nWF/the-merchants-ledger)"
 _MIN_GAP = {"api.poe2scout.com": 2.0}   # poe2scout: at least 2 s between requests
 _last = {}
 _gap_lock = threading.Lock()

@@ -7,6 +7,7 @@ rarity-tinted header, gem separators, serif titles. It fades and slides in, glid
 changes, and fades out. It never takes focus from the game (clicks land on it, keys stay with the game), and it stays
 while the mouse is on it.
 """
+import base64
 import math
 import time
 import tkinter as tk
@@ -16,6 +17,7 @@ import webbrowser
 from . import APP_NAME, CHANGELOG, NOTICE, VERSION
 from .appraise import fmt
 from . import values
+from .mark import Coin
 from .trade import fmt_num, value_band
 
 
@@ -888,6 +890,15 @@ class Settings:
         self.top.lift()
         self.top.focus_force()
 
+    def mark(self, acc, acc2):
+        """The TML coin in this theme's colours, drawn once per theme."""
+        self.marks = getattr(self, "marks", {})
+        key = (BG, acc, acc2)
+        if key not in self.marks:
+            png = Coin(46, BG, acc, acc2, blend(acc2, "#ffffff", 0.55)).png(samples=3)
+            self.marks[key] = tk.PhotoImage(master=self.root, data=base64.b64encode(png).decode())
+        return self.marks[key]
+
     def close(self):
         if self.top:
             self.top.withdraw()
@@ -903,14 +914,7 @@ class Settings:
         head = tk.Frame(self.top, bg=BG, padx=22, pady=16)
         head.pack(fill="x")
         fancy = ornate(s)
-        logo = tk.Canvas(head, width=34, height=34, bg=BG, highlightthickness=0)
-        if fancy:                                      # the same cut gem as the pop-up's mark
-            logo.create_polygon(diamond(17, 17, 15), outline=acc, fill=blend(BG, acc, 0.12), width=2)
-            logo.create_polygon(diamond(17, 17, 6.5), outline="", fill=acc2)
-        else:
-            logo.create_polygon(hexagon(17, 17, 15), outline=acc, fill="", width=2)
-            logo.create_polygon(hexagon(17, 17, 5.5), outline="", fill=acc)
-        logo.pack(side="left", padx=(0, 12))
+        tk.Label(head, image=self.mark(acc, acc2), bg=BG, bd=0).pack(side="left", padx=(0, 12))
         titles = tk.Frame(head, bg=BG)
         titles.pack(side="left")
         tk.Label(titles, text=APP_NAME.upper(), bg=BG, fg=acc2 if fancy else FG,

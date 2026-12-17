@@ -1,31 +1,30 @@
 {
  "files": {
-  "appraiser/__init__.py": "7af8bbf0b21f5029ad8f4bde61603a0ded4f5f98e024487cbbbad489e4bca934",
+  "appraiser/__init__.py": "bb7b08da68dc0f23fb4e8ddf0a593c45c1e985749c3275be9c2dcfceb870c6ea",
   "appraiser/appraise.py": "80bfa2e241985ac191a32f68d7c50f0cc16d61446d56cdfb710e2976e294f05a",
   "appraiser/ed25519.py": "b262eddbbfd7d01815cc9e65dae087078102d15f8a791415b79c89695eab9d6a",
   "appraiser/items.py": "3ffb2ebb3fe98c004d2520b147c102d3fee2524c69aa97f7fa9b7ee050145185",
+  "appraiser/mark.py": "b3d07051f8e74d673d50648d9e618d67ae8c1970ec1e3f964c72a3e718c382d1",
   "appraiser/market.py": "c8c12ff4a83a83f95439d74588f045c56fb254796ccb9a458e8138dc9e53f87a",
   "appraiser/model.py": "1e3885bba79ebc9eef3e768d1972a43c0cf5f79fa1c41c70467d7c72a2a5120b",
-  "appraiser/net.py": "b9e1b7b5b6d20ff4becc5ff264c786bf0f43bcd479d988598e6f239350055ccf",
+  "appraiser/net.py": "05b644a48d8ff85d60aa8907b270c449736d385daa75a7a2088d8aedf80268d5",
   "appraiser/scout.py": "4a018be254b2e621229f73dffe3ab11efd915cf0c551158cd717fd6ffed98642",
   "appraiser/store.py": "b28550a3497c134f9472268df7963a5d30d2ae759a4cdbf6de0dc8b117f8dbed",
   "appraiser/tiers_data.py": "70fdd9f7dcf74797914b525ec291a1adf18d868c36fa21b76de81c3b9624d6c4",
   "appraiser/trade.py": "516fa9f88bb33ce25417212c636824f92b009b38289a7bb5a077e719eac9e206",
   "appraiser/tray.py": "faf7b199754baa0f347c0c60bbb30031d39c104ad68c65045a42039895b4e634",
-  "appraiser/ui.py": "61b833f45040425ed80fa968b425b8442612cd3c8cd3e91b29b643ecbe61fe8b",
+  "appraiser/ui.py": "2aa9aba84e4e79644b2c3a27f7411947c6e112b777c65e4d2130e3cf183a59db",
   "appraiser/updater.py": "3b7d05407deb25dbef1fee7dec98993551520fb420a359ccd7499bb6d11df324",
   "appraiser/values.py": "dc65672b7e186e3e2adc4a612ca4f75fcb43bb2c17085c91c3f097463e147960",
-  "appraiser/winapi.py": "0d4bb9f36fbe87c2fc293660e4fc74d51c486ccc7a60fe0d392285fa1eb6266d",
-  "assets/appraiser.ico": "8a73b81620b18c4ea21679c2a4efed65bfbaaa5d308ac733b71299dae7b4ccc6",
-  "launcher.py": "4edf51dbeaf7528e107d3b513aa9f0030a6b0faaed7dd35ff365a41f2df8bd93",
-  "poe2_appraiser.py": "0bfb1a9b589f47aa6ad58ec751eae14a02b05e031854ca83158586fef03b0463",
-  "update.json": "f86ec39143ecd9a82c44739a6d9463282287b84f4ce87ce6dd63ccda281c257f"
+  "appraiser/winapi.py": "f6f37834a17202aa296bf48c5513da70a43ac298d5bebe8b485a7102ec458d67",
+  "assets/appraiser.ico": "274fa0c7e7a900385c9f70dccc73374ed564a2812e1cbcbb0ec0bdd6ce02a90e",
+  "launcher.py": "e9a656ed983d655de22266b3643678fb0e0f07fdd172ea003a3326e3549e697b",
+  "poe2_appraiser.py": "041784909fe93f28b13a33cdf660f7c090822e8bdbf98bd1d3ea2225c4a5d8e0",
+  "update.json": "e16f2213c259374a578a86c29063969642f05b9d4f99b89d84518c7ed8b4cff0"
  },
  "notes": [
-  "Fixed: with the Ornate frame, clicks in the pop-up didn't work (the close mark, ticks, chips, listings).",
-  "Fairer weapon and armour prices: their DPS or defences are compared with items at least about as good as yours (not up to 20% worse), a fractured or crafted mod matches the same stat on any item, and middling mods like a weapon's Strength no longer narrow the search.",
-  "A lone bargain listing far under the rest no longer sets the price; the pop-up says when one was skipped."
+  "A new name: PoE2 Appraiser is now The Merchant's Ledger (TML), with a new coin icon and seal. Your settings, recent checks and saved prices carry over."
  ],
- "published": "2026-12-17T03:32:06+00:00",
- "version": "0.5.1"
+ "published": "2026-12-17T05:34:31+00:00",
+ "version": "0.5.2"
 }
