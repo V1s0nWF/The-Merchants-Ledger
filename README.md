@@ -25,7 +25,7 @@
 
 ## What the pop-up shows
 
-| | |
+| On the pop-up | What it tells you |
 |---|---|
 | **The price** | The cheapest item like yours for sale right now, in Exalted, Divine and Chaos Orbs. |
 | **A verdict** | **SELL** it, **VENDOR** it (worth less than 3 Exalted, or your own limit), or **KEEP** it (currency). |
